@@ -18,7 +18,7 @@ multi-agent drafting, citation verification, and reproducible audit export.
 [View on GitHub](https://github.com/DavidZ05/multi-agent-literature-review-system){ .md-button }
 </div>
 
-<p class="lr-release">Current release: <strong>v0.8.1</strong> · Python 3.11–3.12 · macOS and Linux</p>
+<p class="lr-release">Current release: <strong>v0.8.2</strong> · Python 3.11–3.12 · macOS and Linux</p>
 </div>
 
 <figure class="lr-workbench-shot">
@@ -40,8 +40,8 @@ category, contribution, and relevance.
 </div>
 <div markdown>
 ### Citation integrity
-Citation keys, claim anchors, reference coverage, and post-polish semantics are
-checked before a run can complete.
+Reviewers check citation keys against the approved corpus and compare
+citations, references and selected factual terms before and after polishing.
 </div>
 <div markdown>
 ### Durable execution

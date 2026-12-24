@@ -42,12 +42,12 @@ literature-review start \
   --corpus data/papers.json
 ```
 
-Inspect and continue it with the returned `run_id`:
+Use the returned `run_id` to inspect the result. A successful seed-only run
+finishes automatically.
 
 ```bash
 literature-review status RUN_ID
 literature-review events RUN_ID
-literature-review resume RUN_ID
 ```
 
 ## Add automatic discovery
@@ -63,6 +63,9 @@ literature-review start \
 
 Discovery pauses at the corpus approval gate. Review pending candidates in the
 Workbench or use the equivalent `approve`, `reject`, and `defer` CLI commands.
+Use `literature-review close-discovery RUN_ID` to check readiness and
+`literature-review resume RUN_ID` to continue. Review the seed corpus first
+if discovery returned zero candidates.
 
 !!! note "Topic scope"
     Discovery and storage accept arbitrary topics. The bundled deterministic

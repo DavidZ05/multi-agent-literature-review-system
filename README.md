@@ -33,12 +33,6 @@ Run the bundled deterministic review once:
 literature-review
 ```
 
-Run the test suite:
-
-```bash
-python3 -m unittest discover -s tests -v
-```
-
 ## Workbench
 
 Start the local bilingual Workbench:
@@ -59,12 +53,10 @@ Only one Workbench backend may own a database at a time. A second launch exits
 with a clear error instead of changing the live instance's durable Job state.
 
 The UI creates and resumes runs, reviews candidates and claim evidence, imports
-local PDFs, exports results, and manages terminal runs. Selection survives page
-reloads. Job requests and recovery counts are durable, so a backend restart
-automatically replays safe `start`, `resume`, and discovery-retry work from the
-workflow checkpoint. SQLite-backed Server-Sent Events update the page without
-switching away from the run being viewed; low-frequency polling remains a
-disconnect fallback. Every mutation displays its equivalent CLI command.
+local PDFs, exports results, and manages terminal runs. SQLite-backed events
+update the page, with polling on disconnect. After a restart, check the run
+stage and events to confirm progress. See [recovery behavior](site/reliability.md).
+Each mutation displays its equivalent CLI command.
 
 Custom paths precede the subcommand:
 
@@ -115,13 +107,10 @@ AGENT_BACKEND=deterministic
 AGENT_API_MODE=single
 ```
 
-To use OpenAI-compatible model-backed agents:
+For an OpenAI-compatible API, create `.env` once and edit its existing values.
 
 ```bash
-cp .env.example .env
-set -a
-source .env
-set +a
+cp -n .env.example .env
 ```
 
 ```env
@@ -130,6 +119,15 @@ AGENT_API_MODE=single
 AGENT_API_BASE_URL=https://api.example.com/v1
 AGENT_API_KEY=replace-with-your-key
 AGENT_MODEL=replace-with-model-name
+```
+
+Load your edits before launching the CLI or Workbench.
+
+```bash
+set -a
+source .env
+set +a
+literature-review doctor
 ```
 
 Multi-agent mode supports separate models, temperatures, keys, and timeouts for
@@ -157,14 +155,15 @@ New papers are normalized, deduplicated, screened, and held at
 `awaiting_corpus_approval`. They cannot be cited until a human approves them.
 A decision records the exact candidate snapshot and fingerprint reviewed;
 material metadata changes discovered later require a new decision.
-A zero-candidate run also waits instead of silently drafting from a potentially
-unrelated seed corpus.
+Duplicate approvals retain the seed key. Zero candidates still require review.
 
 ```bash
 literature-review candidates RUN_ID --status pending
+# Optional before approval. Review any new candidates after retrying.
+literature-review retry-discovery RUN_ID --providers arxiv --max-results 20
+# After all decisions, check readiness and continue.
 literature-review close-discovery RUN_ID
 literature-review resume RUN_ID
-literature-review retry-discovery RUN_ID --providers arxiv --max-results 20
 ```
 
 arXiv needs no key. Semantic Scholar supports limited anonymous use; configure
@@ -202,7 +201,7 @@ rules, fingerprint-bound approvals, PDF replacement history, and audit contents.
 
 ## Safety Model
 
-- Only human-approved corpus records become Writer-visible.
+- Writer receives the supplied seed corpus plus approved discovery records.
 - Writer citations must belong to the approved allowlist.
 - Citation Auditor checks unknown keys, high-risk facts without citations,
   required structure, and lightweight metadata alignment.
@@ -211,15 +210,14 @@ rules, fingerprint-bound approvals, PDF replacement history, and audit contents.
 - Polish is prompted to make wording-only changes. Final Verification rejects
   citation count, order, context, heading, reference, high-risk factual, or
   protected semantic-anchor drift and retains the accepted pre-polish draft.
-- Optional full-text verification blocks unresolved claim-evidence failures.
+- Optional full-text verification checks numerical agreement with cited passages.
 - Full-text Evaluation runs after claim verification and includes the final
   evidence decision; it is not emitted while human evidence review is pending.
 - Each Drafting attempt keeps versioned drafts, panel reports, and Agent events
   under `agent_runs/attempt_NNN/` for interruption-safe auditing.
 
-These controls make evidence use inspectable; they do not replace expert reading
-or guarantee scientific correctness. See [Workflow Design](docs/workflow_design.md)
-and [Security](SECURITY.md) for exact contracts and operating boundaries.
+Check numbers, units and comparison direction against the cited pages even when
+verification passes. See [Workflow Design](docs/workflow_design.md) and [Security](SECURITY.md).
 
 ## Plugins
 
@@ -296,12 +294,15 @@ python3 -m compileall -q src tests
 python3 -m pip wheel . --no-deps --wheel-dir dist
 ```
 
-Run the real Chromium Workbench tests with Node.js 20 or newer:
+Only browser tests need Node.js 20+. Restore test dependencies with `npm ci`.
 
 ```bash
 npm ci
 npx playwright install chromium
 npm run test:browser
+python3 -m pip install -r requirements-docs.txt
+mkdocs build --strict
+npm run test:docs:browser
 ```
 
 GitHub Actions runs the suite and wheel smoke tests on macOS and Linux with

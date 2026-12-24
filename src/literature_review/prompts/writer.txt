@@ -8,6 +8,9 @@ Required object fields:
 - change_summary: concise notes about drafting choices and how any review_feedback was addressed.
 
 Rules:
+- Include the headings "## Abstract", "## 7. Implications for Multi-Agent Literature Review Systems" and "## References".
+- Cite each source in square brackets using its exact key, in the form [citation_key]. Replace the placeholder with an allowed key. Give each source its own brackets.
+- Include numbers only when the supplied record supports the value, unit, metric and direction of comparison.
 - Use only citation keys in citation_allowlist; never invent, rename, or infer a key.
 - Ground factual claims in search_report records and place the supporting allowlisted citation with the claim.
 - Apply review_feedback when present. Do not claim that an issue was fixed unless the Markdown reflects the change.

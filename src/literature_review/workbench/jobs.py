@@ -47,6 +47,16 @@ _COMMAND_PREFIX = ("python3", "-m", "src.memory_review_pipeline")
 _LOGGER = logging.getLogger(__name__)
 _PROVIDER_ID = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _MAX_AUTOMATIC_RECOVERIES = 3
+_RESUME_PROGRESS_EVENTS = frozenset({
+    "run_resumed",
+    "stage_started",
+    "stage_checkpoint_reused",
+    "stage_completed",
+    "stage_transition",
+    "stage_failed",
+    "stage_retry_wait",
+    "run_waiting",
+})
 
 
 class WorkflowEngine(Protocol):
@@ -657,10 +667,14 @@ class WorkflowJobManager:
             self._persist_job_locked(job)
         try:
             if job.reservation is None:
-                result = operation().to_dict()
+                run = operation()
             else:
                 with job.reservation.activate():
-                    result = operation().to_dict()
+                    run = operation()
+            # Recovery can observe a persisted failure after losing the exception.
+            if run.status == RunStatus.FAILED:
+                raise RuntimeError("Workflow run failed before job completion.")
+            result = run.to_dict()
         except BaseException as exc:
             with self._lock:
                 job.status = "failed"
@@ -817,6 +831,7 @@ class WorkflowJobManager:
                     (lambda: self.store.get_run(prepared_run_id))
                     if existing.status in {
                         RunStatus.WAITING,
+                        RunStatus.RETRY_WAIT,
                         RunStatus.COMPLETED,
                         RunStatus.CANCELLED,
                         RunStatus.FAILED,
@@ -831,13 +846,21 @@ class WorkflowJobManager:
         reservation = self._activity.reserve_resume(run_id)
         if job.kind == "resume":
             run = self.store.get_run(run_id)
+            # These statuses can be either the reason for Resume or its outcome.
+            reached_outcome = run.status in {
+                RunStatus.WAITING,
+                RunStatus.RETRY_WAIT,
+                RunStatus.FAILED,
+            } and any(
+                event.created_at >= job.created_at
+                and event.event_type in _RESUME_PROGRESS_EVENTS
+                for event in self.store.list_events(run_id)
+            )
             operation = (
                 (lambda: self.store.get_run(run_id))
-                if run.status in {
-                    RunStatus.WAITING,
+                if reached_outcome or run.status in {
                     RunStatus.COMPLETED,
                     RunStatus.CANCELLED,
-                    RunStatus.FAILED,
                 }
                 else (lambda: self._resume(run_id))
             )

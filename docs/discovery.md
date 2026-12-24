@@ -1,8 +1,8 @@
 # Literature Discovery and Approval
 
-Automatic discovery is domain-neutral, but it is intentionally not fully
-autonomous. Papers returned by arXiv or Semantic Scholar are normalized,
-deduplicated, screened, and held for human approval before Writer can cite them.
+The search accepts any topic. Screening gives extra weight to mechanism,
+evaluation, reliability and multi-agent terms. Review matches against your
+research question and seed corpus before approving them.
 
 ## Start Discovery
 
@@ -27,9 +27,9 @@ literature-review start \
   --query "long term memory evaluation for LLM agents"
 ```
 
-The run waits at `awaiting_corpus_approval`, including when discovery succeeds
-but produces zero approval candidates. This prevents silent drafting from an
-unrelated seed corpus.
+Successful discovery pauses at `awaiting_corpus_approval`, including
+when it produces zero candidates. Replaying the screening checkpoint restores
+this wait. See [recovery after interruption](../site/reliability.md).
 
 ## Review Candidates
 
@@ -49,15 +49,21 @@ literature-review defer RUN_ID CANDIDATE_ID \
   --reason "Full text should be checked first"
 ```
 
-After every candidate has a decision:
+For more results, [retry discovery](#retry-discovery) before resuming.
+Once every pending candidate has a decision, check readiness and continue.
 
 ```bash
 literature-review close-discovery RUN_ID
 literature-review resume RUN_ID
 ```
 
-Closing a zero-candidate discovery run explicitly accepts drafting from the
-current seed corpus.
+`close-discovery` checks for pending decisions and reports readiness.
+`resume` advances the run. With zero approved candidates, the seed corpus
+is the only source for drafting. Before assigning a citation key the merger
+checks DOI, arXiv ID and normalized source URLs across the seeds and approved
+candidates. Linked records retain the seed key even when one candidate
+provides the DOI and another connects it to the seed URL. The approved candidate
+snapshot and its decision remain available for audit.
 
 ## Retry Discovery
 

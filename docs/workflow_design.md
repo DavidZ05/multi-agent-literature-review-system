@@ -43,11 +43,19 @@ Job ID. Recovery is bounded to three attempts. Jobs created by an older schema,
 malformed replay requests, and exhausted Jobs remain `interrupted` instead of
 being guessed or duplicated.
 
+For Resume, the manager checks workflow events since submission. A run can
+still be waiting at its original gate if the job never started. When execution
+has already reached another wait or a provider retry delay, recovery preserves
+that outcome instead of submitting another request.
+
 Job transitions and workflow events append compact records to the bounded
 durable `workbench_events` feed. `/api/stream` exposes that feed as same-origin
 Server-Sent Events with monotonic IDs and reconnect replay. Payloads are change
 notifications rather than source content; the browser reloads canonical state
 through the existing JSON endpoints. Polling remains a slower fallback.
+Background jobs refresh the current selection. During a failed refresh,
+the browser keeps the selected candidate's draft in memory and disables
+decision buttons until fresh data arrives.
 
 ## Discovery Gate
 
@@ -64,8 +72,13 @@ The workflow pauses at `awaiting_corpus_approval` in two cases:
 The second case is important. A zero-candidate run may mean the topic is too
 broad, the query wording is not scholarly enough, the seed corpus does not match
 the topic, a provider is rate limited, or the provider simply returned no useful
-records. The system therefore waits for human review instead of silently
-drafting a survey from unrelated seed papers.
+records. Review the proposed corpus before resuming. See the
+[recovery guide](../site/reliability.md) for interrupted screening runs.
+
+The engine writes the next stage and its waiting status in one conditional
+update. Checkpoint replay uses the stored destination to restore both human
+gates, including screening checkpoints written by v0.8.1. The screening
+summary distinguishes zero results from pending candidate decisions.
 
 ## Workbench Diagnostics
 
@@ -81,9 +94,8 @@ uses it to show:
 - recommended next actions.
 
 For zero-candidate discovery runs, the Workbench changes the continuation action
-from "Close discovery" to "Continue with seed corpus". This makes the human
-decision explicit: continuing means the user accepts drafting from the current
-verified seed corpus.
+from "Close discovery" to "Continue with seed corpus". This action checks
+readiness. Resume advances the workflow using the seed corpus.
 
 ## Failure Policy
 
@@ -95,20 +107,16 @@ verified seed corpus.
   drafting.
 - Approved candidates exist: the approval gate builds an augmented corpus and
   drafting uses that corpus.
-- No approved candidates and the user closes discovery: drafting uses the seed
+- When a user resumes with zero approved candidates, drafting uses the seed
   corpus only.
-
-This policy favors transparent research control over hidden automation. The
-system can still complete quickly, but only after the user has seen why no new
-literature was added.
 
 ## Discovery Attempts and Retry
 
 Every discovery execution is stored as a separate attempt under the same
 research run. An attempt records its providers, exact queries, maximum results,
-timestamps, failure state, and a retrieval funnel. Raw provider artifacts and
-the attempt summary are stored under
-`discovery/attempts/<attempt_id>/`.
+timestamps, failure state, and a retrieval funnel. Successful queries write
+raw responses under `discovery/raw/<provider>/`. The attempt summary is
+`discovery/attempts/<attempt_id>/summary.json` when screening completes.
 
 Retry is allowed while the run is waiting at corpus approval or waiting to
 retry the original discovery stage. It uses the same per-run execution lock as
@@ -161,6 +169,10 @@ checksum, page range, character offsets, and chunking configuration.
 Reprocessing unchanged input in one document is stable, while the same PDF in a
 different run receives a distinct identity and cannot collide in SQLite.
 
+Indexing commits each parsed document and its chunks in one transaction.
+If interrupted before the parsed JSON is written, replay checks the local
+PDF against the recorded checksum before rebuilding the index and artifact.
+
 PDF acquisition is limited to HTTPS and validates the PDF signature. It does
 not bypass access controls. Before any content is read, the downloader validates
 the hostname's resolved addresses and every redirect target, rejecting localhost
@@ -188,8 +200,9 @@ so a citation in one row or clause cannot be inherited by another claim.
 
 The deterministic verifier emits `supported`, `partially_supported`,
 `contradicted`, `not_found`, `full_text_unavailable`, or `missing_citation`.
-It uses material-term coverage, phrase overlap, and a conservative polarity
-check. This is an auditable screening gate, not a claim of expert-level natural
+It uses material-term coverage, phrase overlap, polarity and ordered
+quantitative statements. See [verification limits](evidence_verification.md#interpreting-results).
+This is an auditable screening gate, not a claim of expert-level natural
 language inference. A model-backed semantic verifier may later implement the
 same result contract, but cannot change citation scope or bypass blocking
 statuses.
@@ -231,11 +244,9 @@ Polish is constrained to wording-only edits. Its runtime prompt requires the
 citation-key set and claim association to remain unchanged. Final Verification
 then compares citation occurrence order and context, exact headings and
 reference entries, high-risk uncited factual claims, and protected semantic
-anchors. Changes to negation, numeric values, direction, comparisons, modality,
-or named entities fail closed before claim-source alignment is accepted. If the
-polished output fails, the accepted pre-polish draft is retained automatically
-rather than sent to a human approval step. This deterministic anchor comparison
-blocks common factual inversions; it is not a general semantic-entailment model.
+anchors. Numeric checks preserve the order of values, including the start
+and end of a reported change. If the polished output fails, the orchestrator
+rechecks the accepted draft and records the rejected edit in the verification report.
 
 ## Agent Execution Journal
 
@@ -248,7 +259,7 @@ Corresponding `agent_stage_completed` events make the Drafting sequence visible 
 SQLite and audit exports. Failed and interrupted attempts remain available for
 diagnosis instead of disappearing with a temporary directory.
 
-The durable workflow checkpoint remains the complete Drafting stage in v0.8.0.
+The durable workflow checkpoint covers the complete Drafting stage.
 The journal is audit history, not a set of independently reusable Agent
 checkpoints: resuming an interrupted attempt reruns Drafting from the last valid
 workflow checkpoint. Independent Agent-level resume requires versioned input

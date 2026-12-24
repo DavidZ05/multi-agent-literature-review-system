@@ -3,16 +3,18 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from src.literature_review.documents import (
     AcquisitionResult,
     DocumentRecord,
     DocumentStatus,
+    EvidenceChunk,
     EvidenceIndexer,
     ParsedDocument,
     ParsedPage,
 )
-from src.literature_review.models import WorkflowStage, utc_now_iso
+from src.literature_review.models import ResearchRun, WorkflowStage, utc_now_iso
 from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStore
 from src.literature_review.verification import (
     ClaimVerification,
@@ -29,6 +31,7 @@ from src.literature_review.workflow import (
     PersistentWorkflowEngine,
     PlanningHandler,
     StageContext,
+    StageExecutionError,
     StageWaitingError,
 )
 
@@ -69,6 +72,8 @@ class FixtureAcquirer:
 
 class FixtureParser:
     def parse(self, document, path) -> ParsedDocument:
+        if document.status != DocumentStatus.ACQUIRED:
+            raise ValueError("only acquired documents can be parsed")
         text = (
             "Results\nThe reflective memory method improved evaluation accuracy and "
             "reduced repeated errors across later agent trials. "
@@ -169,6 +174,94 @@ class EvidenceWorkflowTests(unittest.TestCase):
             },
             runtime_config={"full_text_enabled": True},
         )
+
+    def test_interrupt_during_chunk_write_rolls_back_document(self) -> None:
+        engine = self.engine()
+        run = ResearchRun.create("Agent memory")
+        with patch.object(EvidenceChunk, "to_dict", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                engine.start(run.topic, self.corpus, run=run)
+
+        (document,) = self.store.list_documents(run.run_id)
+        self.assertEqual(document.status, DocumentStatus.ACQUIRED)
+        self.assertEqual(self.store.list_evidence_chunks(run.run_id), [])
+        engine.resume(run.run_id)
+        self.assertTrue(self.store.list_evidence_chunks(run.run_id))
+
+    def test_resume_rejects_changed_pdf_before_replacing_committed_index(self) -> None:
+        engine = self.engine()
+        run = ResearchRun.create("Agent memory")
+        commit = self.store.replace_document_with_chunks
+
+        def interrupt_after_commit(document, chunks):
+            commit(document, chunks)
+            raise KeyboardInterrupt
+
+        with patch.object(self.store, "replace_document_with_chunks", interrupt_after_commit):
+            with self.assertRaises(KeyboardInterrupt):
+                engine.start(run.topic, self.corpus, run=run)
+
+        (document,) = self.store.list_documents(run.run_id)
+        chunks = self.store.list_evidence_chunks(run.run_id)
+        self.assertTrue(chunks)
+        original = self.artifacts.read_bytes(run.run_id, document.relative_path)
+        self.artifacts.write_bytes(run.run_id, document.relative_path, original[:-1] + b"X")
+        with patch.object(FixtureParser, "parse") as parse:
+            with self.assertRaisesRegex(StageExecutionError, "SHA-256"):
+                engine.resume(run.run_id)
+            parse.assert_not_called()
+        self.assertEqual(self.store.list_documents(run.run_id), [document])
+        self.assertEqual(self.store.list_evidence_chunks(run.run_id), chunks)
+        self.assertIsNone(self.store.get_checkpoint(run.run_id, WorkflowStage.INDEXING_EVIDENCE))
+
+        self.artifacts.write_bytes(run.run_id, document.relative_path, original)
+        engine.resume(run.run_id)
+        self.assertTrue(self.artifacts.exists(run.run_id, "evidence/parsed/memorypaper.json"))
+
+    def test_resume_rebuilds_parsed_artifact_and_missing_legacy_chunks(self) -> None:
+        parsed_path = "evidence/parsed/memorypaper.json"
+        write_json = self.artifacts.write_json
+
+        def interrupt_parsed_write(run_id, relative_path, content):
+            if relative_path == parsed_path:
+                raise KeyboardInterrupt
+            return write_json(run_id, relative_path, content)
+
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                engine = self.engine()
+                run = ResearchRun.create("Agent memory")
+                with patch.object(self.artifacts, "write_json", interrupt_parsed_write):
+                    with self.assertRaises(KeyboardInterrupt):
+                        engine.start(run.topic, self.corpus, run=run)
+
+                (document,) = self.store.list_documents(run.run_id)
+                self.assertEqual(document.status, DocumentStatus.PARSED)
+                chunks = self.store.list_evidence_chunks(run.run_id)
+                self.assertTrue(chunks)
+                self.assertFalse(self.artifacts.exists(run.run_id, parsed_path))
+                if legacy:
+                    self.store.replace_evidence_chunks(
+                        run.run_id, document.document_id, []
+                    )
+
+                engine.resume(run.run_id)
+
+                self.assertEqual(self.store.list_evidence_chunks(run.run_id), chunks)
+                parsed = self.artifacts.read_json(run.run_id, parsed_path)
+                (restored,) = self.store.list_documents(run.run_id)
+                self.assertEqual(parsed["document"], restored.to_dict())
+                self.assertTrue(parsed["pages"][0]["text"])
+                manifest = self.artifacts.read_json(
+                    run.run_id, "evidence/index_manifest.json"
+                )
+                self.assertEqual(manifest["documents"][0]["chunk_count"], len(chunks))
+                self.assertEqual(manifest["chunks"], [chunk.to_dict() for chunk in chunks])
+                checkpoint = self.store.get_checkpoint(
+                    run.run_id, WorkflowStage.INDEXING_EVIDENCE
+                )
+                self.assertIsNotNone(checkpoint)
+                self.assertIn(parsed_path, checkpoint.output_artifact_hashes)
 
     def test_evidence_feedback_reaches_writer_and_forces_new_draft(self) -> None:
         engine = self.engine()

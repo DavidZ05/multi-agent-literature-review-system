@@ -12,11 +12,12 @@ AGENT_API_MODE=single
 Create a local environment file:
 
 ```bash
-cp .env.example .env
+cp -n .env.example .env
 ```
 
-Set the backend and provider endpoint in `.env`, then load it into the current
-shell:
+In `.env`, set `AGENT_BACKEND=api` and fill in `AGENT_API_BASE_URL`,
+`AGENT_API_KEY` and `AGENT_MODEL`. Load the file in the shell used to launch
+the CLI or Workbench.
 
 ```bash
 set -a

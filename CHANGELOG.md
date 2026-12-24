@@ -4,6 +4,29 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.8.2
+
+### Fixed
+
+- Check quantitative claims against the cited passage, including the metric
+  and direction associated with each value.
+- Preserve the order of values and units when verifying polished text,
+  including claims split across lines.
+- Restore corpus and evidence review waits on checkpoint replay. Persist the
+  destination stage and waiting status together.
+- Verify source checksums on PDF indexing recovery and commit each parsed
+  document and its evidence chunks together.
+- Replay unstarted Resume jobs after restart and respect existing retry waits.
+- Keep the selected run and its pending edits through background completion
+  and temporary refresh failures.
+- Reuse seed citation keys for matching approved papers and deduplicate
+  additions by identifier or normalized source URL.
+
+### Changed
+
+- Align setup instructions, review prompts and the workflow diagram with the
+  current implementation. Document numerical and recovery limitations.
+
 ## 0.8.1 - 2026-10-08
 
 ### Added
@@ -25,8 +48,8 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - Return a structured, non-retryable API response error when a model-backed
-  Review Synthesizer requests revision without supplying a concrete
-  `must_fix` item, instead of raising an internal `NameError`.
+  Review Synthesizer requests revision with an empty `must_fix` list and
+  no panel reviewer has requested revision.
 
 ## 0.8.0 - 2026-07-28
 

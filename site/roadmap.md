@@ -1,7 +1,7 @@
 # Roadmap
 
-The maintained product is at v0.8.1. The next work is ordered by research
-quality and workflow reliability rather than feature count.
+The [v0.8.2 release](releases/v0.8.2.md) covers numerical evidence,
+restart recovery, run selection and duplicate citations.
 
 ## Next priorities
 

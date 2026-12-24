@@ -20,7 +20,8 @@
 - The site serves low-volume open-source documentation without authentication.
 - GitHub Pages and Actions remain the hosting and build infrastructure.
 - The repository owner maintains the site alongside the application.
-- Runtime behavior and public workflow contracts do not change in v0.8.1.
+- The homepage, release notes and package metadata identify the same release.
+  Earlier release pages describe behavior at the time of publication.
 
 ## Architecture
 

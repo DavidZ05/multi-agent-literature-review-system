@@ -1,17 +1,14 @@
 # Reliability and audit
 
-The system treats a literature review as a controlled research process rather
-than a single model response.
-
 ## Blocking gates
 
-| Gate | What it prevents |
+| Gate | What it checks |
 | --- | --- |
-| Corpus approval | Unreviewed discovery results entering the citable corpus |
-| Citation-key validation | References to unknown or renamed sources |
-| Writer revision loop | Reviewer feedback being recorded without reaching Writer |
-| Post-polish verification | Fluency edits changing citations or factual direction |
-| Evidence review | Unsupported claims silently passing when full-text checks are enabled |
+| Corpus approval | Which discovered papers the user approved for inclusion alongside the seed corpus |
+| Citation-key validation | Whether each key belongs to the approved corpus |
+| Writer revision loop | Blocking feedback, repeated drafts and revision limits |
+| Post-polish verification | Citation order, headings, references and selected factual terms |
+| Evidence review | Term coverage, numerical agreement and possible conflicts in the cited passage |
 
 ## Durable artifacts
 
@@ -23,16 +20,43 @@ journals preserve attempts even when an execution is interrupted.
 
 PDF verification is opt-in and citation-scoped. Imported PDFs are validated,
 parsed, chunked with provenance, and matched against claims associated with that
-citation. Human decisions are bound to the claim and corpus fingerprints so
-materially changed evidence cannot silently inherit an old approval.
+citation. Human decisions apply to the fingerprints of the blocking verification
+results reviewed. Risk acceptance requires every blocker for the claim to be
+`full_text_unavailable`.
 
-!!! warning "What this does not guarantee"
-    Structural and semantic gates reduce common failure modes; they do not prove
-    scientific truth or replace expert reading of the cited papers.
+!!! note "Numerical checks"
+    A claim of 92% requires matching evidence. A passage reporting only 12%
+    leaves the claim blocked. Reversing 20% and 80% during polishing triggers
+    a return to the accepted draft. The rules may flag faithful paraphrases
+    and equivalent unit conversions. Check the study population, experimental
+    conditions and interpretation against the original pages.
+
+## Recovery after interruption
+
+The Workbench attempts automatic recovery up to three times per eligible job.
+Inspect interrupted jobs in the event history before continuing.
+
+- Queued Resume jobs can run after restart. Check the run stage for new
+  decisions that need your attention.
+- Replaying screening restores the approval wait even with zero candidates.
+  Resume when you are ready to proceed with the seed corpus.
+- Interrupted PDF indexing checks the source checksum before rebuilding
+  missing evidence. Restore the original PDF if it has changed.
+- Background completion preserves the selected run and its in-progress form.
+  If a refresh fails, you can keep editing the candidate draft. Decision
+  buttons are disabled until the data refreshes successfully.
+  Submit your decisions before closing or reloading the browser.
+
+## Duplicate sources
+
+The approved corpus retains the seed key for a matching DOI, arXiv ID or
+normalized source URL. The candidate and its decision stay in the audit trail.
+Review probable duplicates manually when the records lack common identifiers.
 
 ## Export
 
 The audit ZIP can include run state, decisions, model attempts, review reports,
 evidence results, and final Markdown. Inspect exports before sharing: depending
 on options, they may contain local paths, extracted text, prompts, or source
-PDFs.
+PDFs. The CLI option `--no-pdfs` excludes PDF files. Extracted passages remain
+in the archive.

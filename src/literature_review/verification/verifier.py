@@ -5,7 +5,9 @@ import hashlib
 import json
 import re
 
+from src.literature_review.citations import CITATION_PATTERN
 from src.literature_review.documents import DocumentRecord, DocumentStatus, EvidenceChunk
+from src.literature_review.quantities import supports_anchors
 from src.literature_review.verification.models import (
     AtomicClaim,
     ClaimVerification,
@@ -15,7 +17,7 @@ from src.literature_review.verification.retrieval import CitationScopedRetriever
 
 
 class ClaimVerifier:
-    VERSION = "deterministic-v1"
+    VERSION = "deterministic-v2"
 
     def __init__(
         self,
@@ -55,6 +57,7 @@ class ClaimVerifier:
                     )
                 )
                 continue
+            content = CITATION_PATTERN.sub(" ", claim.text)
             for citation_key in claim.citation_keys:
                 document = documents_by_key.get(citation_key)
                 if document is None or document.status in {
@@ -75,7 +78,7 @@ class ClaimVerifier:
                         )
                     )
                     continue
-                hits = self.retriever.retrieve(claim.text, citation_key, chunks)
+                hits = self.retriever.retrieve(content, citation_key, chunks)
                 if not hits:
                     results.append(
                         self._result(
@@ -91,7 +94,9 @@ class ClaimVerifier:
                     )
                     continue
                 best = hits[0]
-                status, reason, confidence = self._assess(claim.text, best.chunk.text, best.claim_coverage)
+                status, reason, confidence = self._assess(
+                    content, best.chunk.text, best.claim_coverage
+                )
                 selected = tuple(hit.chunk for hit in hits[:3])
                 results.append(
                     self._result(
@@ -171,6 +176,13 @@ class ClaimVerifier:
                 min(0.95, 0.55 + coverage / 2),
             )
         if coverage >= self.supported_coverage:
+            if not supports_anchors(claim_text, evidence_text):
+                return (
+                    VerificationStatus.PARTIALLY_SUPPORTED,
+                    "The passage does not establish the claimed numbers, units, direction "
+                    "and metric together.",
+                    0.85,
+                )
             return (
                 VerificationStatus.SUPPORTED,
                 "A citation-scoped passage contains the material terms of the claim.",

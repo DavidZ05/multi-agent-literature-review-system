@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlencode
 import xml.etree.ElementTree as ET
 
+from src.literature_review.discovery.normalization import normalize_arxiv_id
 from src.literature_review.models import (
     ProviderPaper,
     ProviderSearchResult,
@@ -147,8 +148,10 @@ class ArxivProvider:
 
     @staticmethod
     def _normalize_id(value: str) -> str:
-        identifier = value.rstrip("/").rsplit("/", 1)[-1]
-        return re.sub(r"v\d+$", "", identifier)
+        identifier = normalize_arxiv_id(value)
+        if not identifier:
+            raise ValueError("invalid arXiv identifier")
+        return identifier
 
     @staticmethod
     def _normalize_space(value: str) -> str:

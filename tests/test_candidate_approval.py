@@ -1,4 +1,5 @@
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -163,6 +164,8 @@ class ApprovalServiceTests(unittest.TestCase):
         self.store.create_run(self.run)
         self.store.upsert_candidate(self.run.run_id, candidate())
         self.service = ApprovalService(self.store)
+        self.seed = self.root / "seed.json"
+        self.seed.write_text("[]", encoding="utf-8")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -197,18 +200,120 @@ class ApprovalServiceTests(unittest.TestCase):
                 reason="Outside scope",
             )
 
-    def test_only_approved_candidate_enters_validated_corpus(self) -> None:
+    def _approve(self, candidate_id="cand_one") -> None:
         self.service.approve(
             self.run.run_id,
-            "cand_one",
+            candidate_id,
             reason="Core evidence",
             category="memory mechanism",
             contribution="Introduces reflective agent memory.",
             tags=("memory", "reflection"),
         )
+
+    def test_seed_duplicate_keeps_original_record_and_approval_trail(self) -> None:
+        self._approve()
         seed_path = Path(__file__).resolve().parents[1] / "data" / "papers.json"
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        decisions = self.store.list_corpus_decisions(self.run.run_id)
 
         records = self.service.build_approved_corpus(self.run.run_id, seed_path)
+
+        self.assertEqual(records, seed)
+        self.assertIn("park2023generative", [row["citation_key"] for row in records])
+        self.assertEqual(self.store.list_corpus_decisions(self.run.run_id), decisions)
+        self.assertEqual(decisions[0][1]["candidate_snapshot"], candidate().to_dict())
+
+    def test_seed_matches_identifiers_and_secondary_source_urls(self) -> None:
+        item = replace(
+            candidate(),
+            source_urls=("https://example.org/primary", "https://example.org/Paper"),
+        )
+        self.store.upsert_candidate(self.run.run_id, item)
+        self._approve()
+        seed_path = Path(__file__).resolve().parents[1] / "data" / "papers.json"
+        original = json.loads(seed_path.read_text(encoding="utf-8"))[0]
+        for fields in (
+            {"doi": "DOI: 10.1145/3586183.3606763"},
+            {"url": "https://dx.doi.org/10.1145/3586183.3606763?ref=pub"},
+            {"arxiv_id": "arXiv:2304.03442v3"},
+            {"url": "https://arxiv.org/pdf/2304.03442v2.pdf#page=3"},
+            {"url": "https://EXAMPLE.org:443/Paper/?utm_source=test#abstract"},
+        ):
+            with self.subTest(fields=fields):
+                seed = [{**original, **fields}]
+                self.seed.write_text(json.dumps(seed), encoding="utf-8")
+                self.assertEqual(
+                    self.service.build_approved_corpus(self.run.run_id, self.seed),
+                    seed,
+                )
+
+    def test_late_bridge_links_earlier_approval_to_seed(self) -> None:
+        self._approve()
+        bridge = replace(
+            candidate("z_bridge"),
+            arxiv_id=None,
+            source_urls=("https://example.org/seed",),
+        )
+        self.store.upsert_candidate(self.run.run_id, bridge)
+        self._approve(bridge.candidate_id)
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
+        self.assertEqual(len(records), 1)
+        seed = [{**records[0], "citation_key": "original", "url": bridge.source_urls[0]}]
+        self.seed.write_text(json.dumps(seed), encoding="utf-8")
+        self.assertEqual(self.service.build_approved_corpus(self.run.run_id, self.seed), seed)
+
+    def test_malformed_optional_pdf_does_not_block_approval(self) -> None:
+        item = replace(candidate(), open_access_pdf_url="https://example.org:bad/paper.pdf")
+        self.store.upsert_candidate(self.run.run_id, item)
+        self._approve()
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
+        self.assertEqual([row["url"] for row in records], list(item.source_urls))
+
+    def test_appended_papers_are_indexed_by_all_identifiers_and_urls(self) -> None:
+        self._approve()
+        for name, doi, url in (
+            ("two", candidate().doi, "https://example.org/second"),
+            ("three", "10.1000/other", "https://arxiv.org/pdf/2304.03442v3.pdf"),
+            ("unique", "10.1000/new", "https://example.org/unique"),
+        ):
+            item = replace(candidate(name), doi=doi, arxiv_id=None, source_urls=(url,))
+            self.store.upsert_candidate(self.run.run_id, item)
+            self._approve(name)
+
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
+
+        self.assertEqual(
+            [row["citation_key"] for row in records],
+            ["park2023novel", "park2023novela"],
+        )
+        self.assertEqual(records[1]["url"], "https://example.org/unique")
+        self.assertEqual(len(self.store.list_corpus_decisions(self.run.run_id)), 4)
+
+    def test_appended_url_match_preserves_distinct_paper_queries(self) -> None:
+        for name, url in (
+            ("a", "https://example.org/read?id=1"),
+            ("b", "https://EXAMPLE.org/read/?id=1#abstract"),
+            ("c", "https://example.org/read?id=2"),
+        ):
+            item = replace(
+                candidate(name),
+                doi=None,
+                arxiv_id=None,
+                semantic_scholar_id=name,
+                source_urls=(url,),
+            )
+            self.store.upsert_candidate(self.run.run_id, item)
+            self._approve(name)
+
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
+        self.assertEqual(
+            [row["url"] for row in records],
+            ["https://example.org/read?id=1", "https://example.org/read?id=2"],
+        )
+
+    def test_only_approved_candidate_enters_validated_corpus(self) -> None:
+        self._approve()
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
 
         added = next(
             record
@@ -246,8 +351,7 @@ class ApprovalServiceTests(unittest.TestCase):
 
         current = self.store.get_candidate(self.run.run_id, "cand_one")
         self.assertEqual(current.status, CandidateStatus.PENDING)
-        seed_path = Path(__file__).resolve().parents[1] / "data" / "papers.json"
-        records = self.service.build_approved_corpus(self.run.run_id, seed_path)
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
         self.assertNotIn(changed.title, [item["title"] for item in records])
 
         self.service.approve(
@@ -258,7 +362,7 @@ class ApprovalServiceTests(unittest.TestCase):
             contribution="Introduces reflective agent memory.",
             tags=("memory", "reflection"),
         )
-        records = self.service.build_approved_corpus(self.run.run_id, seed_path)
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
         self.assertIn(changed.title, [item["title"] for item in records])
 
     def test_nonmaterial_screening_change_preserves_approval(self) -> None:
@@ -307,8 +411,7 @@ class ApprovalServiceTests(unittest.TestCase):
             "cand_one",
             reason="Outside scope",
         )
-        seed_path = Path(__file__).resolve().parents[1] / "data" / "papers.json"
-        records = self.service.build_approved_corpus(self.run.run_id, seed_path)
+        records = self.service.build_approved_corpus(self.run.run_id, self.seed)
         self.assertNotIn(
             "Novel Reflective Memory Agents",
             [item["title"] for item in records],

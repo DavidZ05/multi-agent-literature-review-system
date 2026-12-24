@@ -12,8 +12,8 @@ Security fixes are accepted for the latest public version.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.8.1   | Yes       |
-| <= 0.8.0 | No       |
+| 0.8.2   | Yes       |
+| <= 0.8.1 | No       |
 
 ## Intended Deployment
 

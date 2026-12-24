@@ -43,14 +43,23 @@ literature-review resume RUN_ID
 literature-review cancel RUN_ID
 ```
 
-自动检索完成后，流程会停在人工语料审批节点。候选论文只有在人工批准并补齐分类、贡献和理由后，才能进入 Writer 的可引用语料。
+自动检索完成后，逐篇批准、拒绝或暂缓候选论文。批准时填写分类、贡献、标签和理由。合并语料时，系统会用 DOI、arXiv ID 和规范化链接识别重复文献，并沿用种子库已有的引用键。
+
+候选数为零时，恢复筛选检查点也会停在人工审批阶段。确认种子库适合当前主题后，再点击“继续运行”。后台任务完成时，工作台会保留你正在查看的任务和审批表单。
+
+启用全文核验后，系统会检查论断中的数字与原文是否一致。润色调换比较起止值时，系统会回退并重新核验原稿。详见 [v0.8.2 更新说明](../releases/v0.8.2.md)。
 
 ## API 模式
 
-默认的 deterministic 模式不需要 API key。使用兼容 OpenAI 协议的模型时：
+默认规则模式可直接运行。使用兼容 OpenAI 协议的模型时，先创建本地配置文件。
 
 ```bash
-cp .env.example .env
+cp -n .env.example .env
+```
+
+编辑 `.env`，将 `AGENT_BACKEND` 改为 `api`，填写 `AGENT_API_BASE_URL`、`AGENT_API_KEY` 和 `AGENT_MODEL`。在启动工作台的终端加载配置并检查。
+
+```bash
 set -a
 source .env
 set +a

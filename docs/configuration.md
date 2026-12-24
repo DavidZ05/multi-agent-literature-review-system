@@ -15,7 +15,13 @@ discovery still uses the network when `--discover` is enabled.
 Create a local file from the checked-in template:
 
 ```bash
-cp .env.example .env
+cp -n .env.example .env
+```
+
+Edit the existing settings in `.env` using one of the profiles below. After
+each edit, reload the file in the shell used to launch the CLI or Workbench.
+
+```bash
 set -a
 source .env
 set +a

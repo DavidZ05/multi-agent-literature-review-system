@@ -38,6 +38,7 @@ nav:
       - Plugins: plugins.md
       - Roadmap: roadmap.md
   - Release notes:
+      - v0.8.2: releases/v0.8.2.md
       - v0.8.1: releases/v0.8.1.md
 
 plugins:

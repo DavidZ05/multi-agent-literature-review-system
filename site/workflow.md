@@ -6,17 +6,30 @@ state machine advances.
 
 ```mermaid
 flowchart TD
-    A[Research request] --> B[Discovery and screening]
-    B --> C{Human corpus approval}
-    C -->|Approve| D[Writer draft]
-    C -->|Reject or defer| C
+    A[Research request] -->|Discovery enabled| B[Discovery and screening]
+    A -->|Seed only| P{Full text enabled?}
+    B --> C[Human corpus review]
+    C -->|Resume after decisions| P
+    P -->|Yes| Q[Acquire PDFs and index passages]
+    Q --> D[Writer draft]
+    P -->|No| D
     D --> E[Expert review panel]
     E --> F[Review synthesizer]
-    F -->|Revise| D
+    F -->|Revise within limit| D
+    F -->|Stalled or exhausted| X[Stop for review]
     F -->|Accept| G[Polisher]
     G --> H[Final verification]
-    H -->|Blocked| D
-    H -->|Pass| I[Evaluation and audit export]
+    H -->|Pass| V{Full text enabled?}
+    H -->|Reject edit| R[Recheck accepted draft]
+    R -->|Pass| V
+    R -->|Fail| X
+    V -->|No| I[Evaluation and reflection]
+    V -->|Yes| T{Claim verification}
+    T -->|Supported| I
+    T -->|Blocked| U[Human evidence review]
+    U -->|Import PDF| T
+    U -->|Require revision| D
+    U -->|Accept unavailable text risk| I
 ```
 
 ## Discovery and screening
@@ -30,19 +43,23 @@ scores relevance without making candidates citable.
 An approved candidate receives a deterministic citation key and joins the
 validated corpus. Rejected and deferred candidates remain in the decision
 history. Material metadata changes invalidate stale approval fingerprints.
+Resolve each pending candidate, then resume. With zero approvals, Writer uses
+the supplied seed corpus. Matching source identifiers retain the seed key.
 
 ## Draft and expert feedback
 
 Writer receives the approved search report. Independent reviewer roles assess
 coverage, argument structure, claim-source alignment, and process reliability.
-The synthesizer turns those reports into a bounded revision instruction that is
-passed back to Writer, not merely logged beside the draft.
+The synthesizer returns blocking findings to Writer for a bounded revision loop.
 
 ## Polish and final verification
 
 Polisher may improve prose but cannot add, remove, or rename citations. Final
 verification checks the polished result, including citation integrity and
 semantic anchors such as negation, numbers, direction, comparison, and modality.
+If the edit fails verification, the system rechecks the accepted draft.
+In full-text runs, unresolved claims require evidence review before evaluation.
+Audit ZIP export is available on request.
 
 ## Persistent execution
 

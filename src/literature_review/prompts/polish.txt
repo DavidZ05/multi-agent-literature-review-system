@@ -9,6 +9,8 @@ Required object fields:
 
 Rules:
 - Preserve the citation-key set exactly. Do not add, remove, rename, or relocate a citation in a way that changes which claim it supports.
+- Keep every citation occurrence in its original order, including repeated keys, and attached to its original claim.
+- Preserve each number with its metric, unit, comparison group and time point. Keep starting and ending values in order. Preserve polarity, uncertainty and comparison direction.
 - Do not add factual claims, references, sections, or evidence commitments.
 - Preserve headings, reference entries, and substantive meaning; make wording-only improvements.
 - Use citation_allowlist only to validate the citations already present, not as permission to insert another citation.

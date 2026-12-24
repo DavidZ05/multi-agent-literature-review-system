@@ -1,6 +1,6 @@
 # Development Status and Roadmap
 
-This document describes the maintained product as of v0.8.1. The original
+This document describes the maintained product as of v0.8.2. The original
 course submission is archived under `docs/course-project/`.
 
 ## Implemented
@@ -36,6 +36,15 @@ course submission is archived under `docs/course-project/`.
 - Public GitHub Pages documentation with strict builds, an English core guide,
   a Chinese quick start, and an explicit static-site security boundary.
 
+## Reliability fixes in v0.8.2
+
+- Compare numbers and units with the cited passage and preserve ordered
+  comparisons during polishing.
+- Restore approval waits from checkpoints, validate interrupted PDF indexing
+  and replay queued Resume jobs using execution history.
+- Preserve the selected run and unsaved review notes when background jobs finish.
+- Match approved candidates against seed identifiers before assigning keys.
+
 ## Next Priorities
 
 1. Introduce a versioned `ReviewProfile` contract for topic, inclusion criteria,
@@ -43,7 +52,7 @@ course submission is archived under `docs/course-project/`.
    the current memory-agent profile as the default and add a topic-general
    profile only after its citation and quality behavior has regression tests.
 2. Promote the Agent execution journal into independently resumable Agent
-   checkpoints. In v0.8.0 the journal survives interruption, but an interrupted
+   checkpoints. The journal survives interruption, but an interrupted
    Drafting attempt restarts the complete Drafting stage from its last workflow
    checkpoint.
 3. Continue the compatibility-preserving modularization with

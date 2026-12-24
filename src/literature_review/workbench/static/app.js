@@ -301,6 +301,7 @@
     filter: "pending",
     detailState: "empty",
     detailError: "",
+    candidateRefreshError: "",
     runGeneration: 0,
     candidateGeneration: 0,
     activeRunRequests: new Set(),
@@ -604,10 +605,20 @@
   }
 
   function resetCandidateForm() {
+    state.candidateRefreshError = "";
     byId("candidate-category").value = "";
     byId("candidate-contribution").value = "";
     byId("candidate-tags").value = "";
     byId("candidate-reason").value = "";
+  }
+
+  function preserveDraftOnError(error) {
+    if (!selectedCandidate()) return false;
+    state.candidateRefreshError = errorMessage(error);
+    showFeedback(state.candidateRefreshError, true);
+    renderCandidateDetail();
+    scheduleRunPoll();
+    return true;
   }
 
   function beginRunSelection(runId) {
@@ -678,6 +689,7 @@
       await loadRunDetail(state.selectedRunId, state.runGeneration);
     } catch (error) {
       if (generation === state.runReloadGeneration) {
+        if (preserveSelection && preserveDraftOnError(error)) return;
         setInitialState("error", errorMessage(error));
       }
     } finally {
@@ -782,6 +794,7 @@
       scheduleRunPoll();
     } catch (error) {
       if (!isCurrentRunRequest(runId, generation)) return;
+      if (preserveDraftOnError(error)) return;
       state.detail = null;
       state.candidates = [];
       state.selectedCandidateId = null;
@@ -806,11 +819,16 @@
     state.activeCandidateRequests.add(requestKey);
     try {
       let candidates = await api(candidateRequestPath(runId, filter));
+      if (!Array.isArray(candidates)) throw new Error("invalid candidate response");
       if (filter === "recommended") {
         candidates = candidates.filter((candidate) => candidate.recommendation === "include");
       }
       if (!isCurrentCandidateRequest(runId, filter, runGeneration, candidateGeneration)) return;
-      state.candidates = Array.isArray(candidates) ? candidates : [];
+      if (state.candidateRefreshError && byId("feedback").textContent === state.candidateRefreshError) {
+        showFeedback("");
+      }
+      state.candidateRefreshError = "";
+      state.candidates = candidates;
       const selectedExists = state.candidates.some(
         (candidate) => candidate.candidate_id === state.selectedCandidateId
       );
@@ -822,6 +840,7 @@
       renderCandidateDetail();
     } catch (error) {
       if (!isCurrentCandidateRequest(runId, filter, runGeneration, candidateGeneration)) return;
+      if (preserveSelection && preserveDraftOnError(error)) return;
       state.candidates = [];
       state.selectedCandidateId = null;
       resetCandidateForm();
@@ -1246,6 +1265,7 @@
     byId("evidence-detail").hidden = !claim;
     byId("approval-form").querySelectorAll("input, textarea, button").forEach((control) => {
       control.disabled = state.pending
+        || (Boolean(state.candidateRefreshError) && control.tagName === "BUTTON")
         || !candidate
         || candidate.status !== "pending"
         || !approvalGateOpen;
@@ -1479,7 +1499,7 @@
 
   async function decideCandidate(action) {
     const candidate = selectedCandidate();
-    if (!candidate || !state.selectedRunId) return;
+    if (!candidate || !state.selectedRunId || state.candidateRefreshError) return;
     const reason = byId("candidate-reason").value.trim();
     if (!reason) {
       showFeedback(t("reasonRequired"), true);
@@ -1818,12 +1838,8 @@
         }
         if (job.status === "running") showFeedback(t("jobRunning"), false, { background: true });
         if (terminalJobStatuses.has(job.status)) {
-          const startJob = state.startJobs.get(jobId);
-          if (startJob && job.result && job.result.run_id) {
-            startJob.resultRunId = job.result.run_id;
-          }
-          const maySelectResult = !startJob
-            || (!state.selectedRunId && state.manualSelectionVersion === startJob.selectionVersion);
+          // Resume, retry and externally observed jobs only refresh the current selection.
+          const maySelectResult = job.kind === "start" && canAutoSelectStartJob(state.startJobs.get(jobId));
           state.jobIds.delete(jobId);
           state.startJobs.delete(jobId);
           completed = true;
@@ -1832,7 +1848,7 @@
             job.status === "failed",
             { background: true }
           );
-          if (maySelectResult && job.result && job.result.run_id && job.result.run_id !== state.selectedRunId) {
+          if (maySelectResult && job.result && job.result.run_id) {
             beginRunSelection(job.result.run_id);
           }
         }
@@ -1849,13 +1865,13 @@
   function scheduleRunPoll() {
     clearTimeout(state.runTimer);
     const run = state.detail && state.detail.run;
-    if (state.stopped || !run || !pollableRunStatuses.has(run.status)) return;
+    if (state.stopped || !run || (!state.candidateRefreshError && !pollableRunStatuses.has(run.status))) return;
     state.runTimer = setTimeout(async () => {
       if (!state.activeRunRequests.has(state.runGeneration)) {
         await loadRunDetail(run.run_id, state.runGeneration, { quiet: true });
       }
       else scheduleRunPoll();
-    }, state.streamConnected ? 15000 : 2500);
+    }, state.streamConnected && !state.candidateRefreshError ? 15000 : 2500);
   }
 
   async function openEvents() {

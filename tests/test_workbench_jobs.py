@@ -592,6 +592,136 @@ class WorkflowJobManagerTests(unittest.TestCase):
         self.assertEqual(engine.calls, [("resume", run.run_id)])
         manager.shutdown(wait=False)
 
+    def test_restart_replays_queued_resume_at_existing_gate(self) -> None:
+        run = replace(
+            ResearchRun.create("Queued approval"),
+            status=RunStatus.WAITING,
+            current_stage=WorkflowStage.AWAITING_CORPUS_APPROVAL,
+        )
+        self.store.create_run(run)
+        self.store.append_event(run.run_id, "run_resumed", {}, run.current_stage)
+        self.store.append_event(run.run_id, "run_waiting", {}, run.current_stage)
+        job = WorkflowJob(
+            job_id="job_queued_resume",
+            kind="resume",
+            status="queued",
+            run_id=run.run_id,
+            equivalent_command="literature-review resume RUN_ID",
+            request={"run_id": run.run_id},
+        )
+        self.store.put_job(job)
+        self.store.append_event(run.run_id, "candidate_approved", {}, run.current_stage)
+        executor = ManualExecutor()
+        engine = FakeEngine(
+            replace(
+                run,
+                status=RunStatus.COMPLETED,
+                current_stage=WorkflowStage.COMPLETED,
+            )
+        )
+        manager = WorkflowJobManager(
+            self.store,
+            self.artifact_root,
+            engine_builder=lambda *args, **kwargs: engine,
+            resume_settings_loader=lambda *args: (False, ("arxiv",), 10),
+            executor=executor,
+        )
+        self.addCleanup(manager.shutdown)
+
+        executor.run_next()
+
+        self.assertEqual(engine.calls, [("resume", run.run_id)])
+        recovered = manager.get_job(job.job_id)
+        self.assertEqual(recovered["status"], "succeeded")
+        self.assertEqual(recovered["result"], engine.run.to_dict())
+
+    def test_restart_does_not_repeat_resume_that_returned_to_same_gate(self) -> None:
+        run = replace(
+            ResearchRun.create("Approval still needed"),
+            status=RunStatus.WAITING,
+            current_stage=WorkflowStage.AWAITING_CORPUS_APPROVAL,
+        )
+        self.store.create_run(run)
+        job = WorkflowJob(
+            job_id="job_resume_returned",
+            kind="resume",
+            status="running",
+            run_id=run.run_id,
+            equivalent_command="literature-review resume RUN_ID",
+            request={"run_id": run.run_id},
+        )
+        self.store.put_job(job)
+        self.store.append_event(run.run_id, "run_resumed", {}, run.current_stage)
+        self.store.append_event(run.run_id, "run_waiting", {}, run.current_stage)
+        executor = ManualExecutor()
+        engine = FakeEngine(run)
+        manager = WorkflowJobManager(
+            self.store,
+            self.artifact_root,
+            engine_builder=lambda *args, **kwargs: engine,
+            resume_settings_loader=lambda *args: (False, ("arxiv",), 10),
+            executor=executor,
+        )
+        self.addCleanup(manager.shutdown)
+
+        executor.run_next()
+
+        self.assertEqual(engine.calls, [])
+        recovered = manager.get_job(job.job_id)
+        self.assertEqual(recovered["status"], "succeeded")
+        self.assertEqual(recovered["result"], run.to_dict())
+
+    def test_restart_distinguishes_queued_resume_from_recorded_outcome(self) -> None:
+        for status, event in (
+            (RunStatus.FAILED, "stage_failed"),
+            (RunStatus.RETRY_WAIT, "stage_retry_wait"),
+        ):
+            for executed in (False, True):
+                with self.subTest(status=status, executed=executed):
+                    run = replace(
+                        ResearchRun.create("Discovery recovery"),
+                        status=status,
+                        current_stage=WorkflowStage.DISCOVERING,
+                    )
+                    self.store.create_run(run)
+                    self.store.append_event(run.run_id, event, {}, run.current_stage)
+                    job = WorkflowJob(
+                        job_id=f"job_{status.value}_{int(executed)}",
+                        kind="resume",
+                        status="running" if executed else "queued",
+                        run_id=run.run_id,
+                        equivalent_command="literature-review resume RUN_ID",
+                        request={"run_id": run.run_id},
+                    )
+                    self.store.put_job(job)
+                    if executed:
+                        self.store.append_event(run.run_id, event, {}, run.current_stage)
+                    executor = ManualExecutor()
+                    engine = FakeEngine(replace(run, status=RunStatus.WAITING))
+                    manager = WorkflowJobManager(
+                        self.store,
+                        self.artifact_root,
+                        engine_builder=lambda *args, **kwargs: engine,
+                        resume_settings_loader=lambda *args: (False, ("arxiv",), 10),
+                        executor=executor,
+                    )
+                    try:
+                        if executed and status == RunStatus.FAILED:
+                            with self.assertLogs("src.literature_review.workbench.jobs", "ERROR"):
+                                executor.run_next()
+                            recovered = manager.get_job(job.job_id)
+                            self.assertEqual(recovered["status"], "failed")
+                            self.assertEqual(recovered["error"]["type"], "workflow_failed")
+                        else:
+                            executor.run_next()
+                            recovered = manager.get_job(job.job_id)
+                            self.assertEqual(recovered["status"], "succeeded")
+                            expected = run if executed else engine.run
+                            self.assertEqual(recovered["result"], expected.to_dict())
+                        self.assertEqual(engine.calls, [] if executed else [("resume", run.run_id)])
+                    finally:
+                        manager.shutdown()
+
     def test_manager_automatically_replays_start_before_run_creation(self) -> None:
         prepared_run_id = "run_0123456789abcdef0123456789abcdef"
         job = WorkflowJob(

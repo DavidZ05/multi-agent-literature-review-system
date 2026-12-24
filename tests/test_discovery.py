@@ -9,6 +9,7 @@ from src.literature_review.discovery.normalization import (
     normalize_doi,
     normalize_space,
     normalize_title_key,
+    paper_identity_keys,
 )
 from src.literature_review.discovery.planner import QueryPlanner
 from src.literature_review.discovery.screening import screen_candidate
@@ -158,6 +159,30 @@ class QueryPlannerTests(unittest.TestCase):
 
 
 class NormalizationTests(unittest.TestCase):
+    def test_bad_urls_are_ignored_without_losing_valid_keys(self) -> None:
+        keys = paper_identity_keys(
+            "10.1000/abc",
+            None,
+            (
+                "https://[broken/paper",
+                "https://arxiv.org:bad/abs/2304.03442",
+                "https://doi.org:99999/10.1000/other",
+                "https://example.org/paper",
+            ),
+        )
+        self.assertEqual(keys, {"doi:10.1000/abc", "url:example.org/paper?"})
+
+    def test_resolver_links_strip_versions_and_preserve_identifier_paths(self) -> None:
+        self.assertEqual(
+            normalize_doi("https://dx.doi.org/10.1000/ABC?source=x#top"),
+            "10.1000/abc",
+        )
+        self.assertEqual(
+            normalize_arxiv_id("https://arxiv.org/pdf/hep-th/9901001v2.pdf?download=1"),
+            "hep-th/9901001",
+        )
+        self.assertEqual(normalize_arxiv_id("arXiv:2304.03442v3"), "2304.03442")
+
     def test_normalizes_identifiers_and_matching_text(self) -> None:
         self.assertEqual(normalize_space("A\u00a0  title\n"), "A title")
         self.assertEqual(

@@ -60,8 +60,8 @@ literature-review evidence-decide RUN_ID CLAIM_ID \
 literature-review resume RUN_ID
 ```
 
-`accept_risk` is allowed only for `full_text_unavailable`. It cannot override a
-missing citation, contradiction, partial support, or evidence-not-found result.
+`accept_risk` requires every blocking result for the claim to be
+`full_text_unavailable`. Other blockers require evidence or a revision.
 Every decision is bound to the exact verification fingerprints reviewed; a PDF
 or verifier change leaves the old decision in history but makes it inactive.
 Returning a run to Drafting increments its durable `revision_count` exactly once;
@@ -80,10 +80,19 @@ literature-review export RUN_ID --output RUN_ID-audit.zip
 The deterministic ZIP includes run artifacts, events, discovery attempts,
 candidate and corpus decisions, documents, chunks, claims, verification
 results, human decisions, and file checksums. Source PDFs are included by
-default; add `--no-pdfs` when they should not be redistributed.
+default. Use `--no-pdfs` to omit PDF files. The archive still includes extracted
+text in evidence chunks and manifests.
 
-The deterministic verifier is conservative. `supported` means a
-citation-scoped passage contains the material terms of the claim; it is not a
-guarantee of expert scientific correctness. Central conclusions still require
-reading the cited pages. Scanned PDFs may be marked `low_quality`; OCR is not
-included in v0.7.3.
+## Interpreting Results
+
+The `deterministic-v2` verifier checks term coverage, polarity and quantitative
+agreement with the top passage for each citation. A passage reporting 12%
+cannot establish a claim of 92%. Reporting 92% for recall does not establish
+92% accuracy. A number alone never overrides a mismatch in the surrounding
+statement.
+
+The check is deliberately conservative. It recognizes some equivalent
+spellings (such as `92 percent` and `92%`) but may block faithful paraphrases
+or equivalent unit conversions. Check the study conditions and cited pages
+before revising. Scanned PDFs may be marked `low_quality`; use a searchable
+copy for page extraction.

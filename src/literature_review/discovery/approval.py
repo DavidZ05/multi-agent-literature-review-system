@@ -1,17 +1,51 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
 from src.literature_review.corpus import load_papers
+from src.literature_review.discovery.normalization import paper_identity_keys
 from src.literature_review.models import (
     CandidatePaper,
     CandidateStatus,
     CorpusDecision,
 )
 from src.literature_review.storage import SQLiteWorkflowStore
+
+
+def _unique_approvals(
+    seed_keys: set[str], approvals: list[CandidatePaper]
+) -> Iterator[CandidatePaper]:
+    identities = [
+        paper_identity_keys(
+            item.doi, item.arxiv_id, (*item.source_urls, item.open_access_pdf_url)
+        )
+        for item in approvals
+    ]
+    by_key: dict[str, list[int]] = {}
+    for index, keys in enumerate(identities):
+        for key in keys:
+            by_key.setdefault(key, []).append(index)
+
+    # Visit each connected group once, giving seeds priority over all approvals.
+    visited: set[int] = set()
+
+    def visit(keys: set[str]) -> None:
+        pending = list(keys)
+        while pending:
+            for index in by_key.pop(pending.pop(), ()):
+                if index not in visited:
+                    visited.add(index)
+                    pending.extend(identities[index])
+
+    visit(seed_keys)
+    for index, item in enumerate(approvals):
+        if index not in visited:
+            visit(identities[index])
+            yield item
 
 
 class ApprovalService:
@@ -122,10 +156,22 @@ class ApprovalService:
             if decision.status == CandidateStatus.APPROVED:
                 details_by_candidate[decision.candidate_id] = details
         used_keys = {str(item["citation_key"]) for item in seed_records}
+        seed_keys: set[str] = set()
+        for seed in seed_records:
+            seed_keys.update(
+                paper_identity_keys(
+                    seed.get("doi"),
+                    seed.get("arxiv_id"),
+                    (seed["url"], seed.get("open_access_pdf_url")),
+                )
+            )
+        approvals = [
+            self._approved_snapshot(item, details_by_candidate[item.candidate_id])
+            for item in self.store.list_candidates(run_id, status=CandidateStatus.APPROVED)
+        ]
         records = list(seed_records)
-        for item in self.store.list_candidates(run_id, status=CandidateStatus.APPROVED):
+        for item in _unique_approvals(seed_keys, approvals):
             details = details_by_candidate[item.candidate_id]
-            item = self._approved_snapshot(item, details)
             citation_key = self._citation_key(item, used_keys)
             used_keys.add(citation_key)
             record = {

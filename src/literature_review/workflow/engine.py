@@ -319,28 +319,7 @@ class PersistentWorkflowEngine:
                 },
                 stage,
             )
-            run = self._advance(run, result.next_stage)
-            if run.status != RunStatus.ACTIVE:
-                return run
-            if result.waiting_reason is not None:
-                waiting = replace(
-                    run,
-                    status=RunStatus.WAITING,
-                    updated_at=utc_now_iso(),
-                )
-                if not self.workflow_store.compare_and_update_run(
-                    waiting,
-                    expected_status=run.status,
-                    expected_stage=run.current_stage,
-                ):
-                    return self.workflow_store.get_run(run_id)
-                self.workflow_store.append_event(
-                    run_id,
-                    "run_waiting",
-                    {"reason": result.waiting_reason},
-                    waiting.current_stage,
-                )
-                return waiting
+            run = self._advance(run, result.next_stage, result.waiting_reason)
 
         return run
 
@@ -401,8 +380,21 @@ class PersistentWorkflowEngine:
         self,
         run: ResearchRun,
         next_stage: WorkflowStage,
+        waiting_reason: str | None = None,
     ) -> ResearchRun:
         require_transition(run.current_stage, next_stage)
+        # Checkpoints store the destination, including for pre-0.8.2 runs.
+        # Commit the gate and its waiting status in one conditional update.
+        if waiting_reason is None:
+            if next_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL:
+                waiting_reason = "candidate corpus approval required"
+                summary_path = "discovery/screening_summary.json"
+                if self.artifact_store.exists(run.run_id, summary_path):
+                    summary = self.artifact_store.read_json(run.run_id, summary_path)
+                    if summary.get("reason") == "zero_candidate_discovery":
+                        waiting_reason = "discovery produced no candidate papers"
+            elif next_stage == WorkflowStage.AWAITING_EVIDENCE_REVIEW:
+                waiting_reason = "claim-level evidence review required"
         evidence_revision_requested = (
             run.current_stage == WorkflowStage.AWAITING_EVIDENCE_REVIEW
             and next_stage == WorkflowStage.DRAFTING
@@ -410,6 +402,7 @@ class PersistentWorkflowEngine:
         advanced = replace(
             run,
             current_stage=next_stage,
+            status=RunStatus.WAITING if waiting_reason is not None else run.status,
             # Writer's inner loop is counted separately in revision_log.json.
             revision_count=run.revision_count + int(evidence_revision_requested),
             updated_at=utc_now_iso(),
@@ -432,7 +425,11 @@ class PersistentWorkflowEngine:
             transition_payload,
             next_stage,
         )
-        if next_stage == WorkflowStage.COMPLETED:
+        if waiting_reason is not None:
+            self.workflow_store.append_event(
+                run.run_id, "run_waiting", {"reason": waiting_reason}, next_stage
+            )
+        elif next_stage == WorkflowStage.COMPLETED:
             return self._complete(advanced)
         return advanced
 

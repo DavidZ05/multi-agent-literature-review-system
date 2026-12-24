@@ -224,35 +224,44 @@ class EvidenceIndexingHandler:
         for document in context.workflow_store.list_documents(context.run.run_id):
             if context.is_cancelled():
                 break
-            if document.status != DocumentStatus.ACQUIRED or not document.relative_path:
+            # A previous attempt may have committed the index before writing parsed JSON.
+            replay = document.status in {DocumentStatus.PARSED, DocumentStatus.LOW_QUALITY}
+            if not document.relative_path or (
+                not replay and document.status != DocumentStatus.ACQUIRED
+            ):
                 summaries.append(document.to_dict())
                 continue
+            source = document
+            # Fail the stage before replacing any evidence under a stale source hash.
+            digest = context.artifact_store.hash_file(
+                context.run.run_id, document.relative_path
+            )
+            if digest != document.sha256:
+                raise ValueError(f"PDF SHA-256 mismatch for {document.citation_key}")
+            if replay:
+                source = replace(
+                    document,
+                    status=DocumentStatus.ACQUIRED,
+                    parser=None,
+                    parser_version=None,
+                    parse_quality=None,
+                    page_count=0,
+                    parsed_at=None,
+                    error_code=None,
+                )
             try:
                 parsed = self.parser.parse(
-                    document,
+                    source,
                     context.artifact_store.path_for(
                         context.run.run_id,
                         document.relative_path,
                     ),
                 )
                 chunks = self.indexer.build(parsed)
-                context.workflow_store.put_document(parsed.document)
-                context.workflow_store.replace_evidence_chunks(
-                    context.run.run_id,
-                    parsed.document.document_id,
-                    chunks,
-                )
-                outputs[
-                    f"evidence/parsed/{parsed.document.citation_key}.json"
-                ] = parsed.to_dict()
-                summaries.append(
-                    {
-                        **parsed.document.to_dict(),
-                        "chunk_count": len(chunks),
-                        "quality_warnings": list(parsed.quality_warnings),
-                    }
-                )
             except Exception as exc:
+                if replay:
+                    # Keep the committed index intact and the stage resumable.
+                    raise
                 failed = replace(
                     document,
                     status=DocumentStatus.FAILED,
@@ -260,6 +269,17 @@ class EvidenceIndexingHandler:
                 )
                 context.workflow_store.put_document(failed)
                 summaries.append(failed.to_dict())
+                continue
+            context.workflow_store.replace_document_with_chunks(parsed.document, chunks)
+            parsed_path = f"evidence/parsed/{parsed.document.citation_key}.json"
+            outputs[parsed_path] = parsed.to_dict()
+            summaries.append(
+                {
+                    **parsed.document.to_dict(),
+                    "chunk_count": len(chunks),
+                    "quality_warnings": list(parsed.quality_warnings),
+                }
+            )
         all_chunks = context.workflow_store.list_evidence_chunks(context.run.run_id)
         outputs["evidence/index_manifest.json"] = {
             "document_count": len(summaries),

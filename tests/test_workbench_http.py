@@ -1377,7 +1377,7 @@ class WorkbenchStaticContractTests(unittest.TestCase):
     def test_background_form_refresh_does_not_clear_job_feedback(self) -> None:
         script = (self.static_root / "app.js").read_text(encoding="utf-8")
         reset_start = script.index("function resetCandidateForm(")
-        reset_end = script.index("\n  function beginRunSelection(", reset_start)
+        reset_end = script.index("\n  }", reset_start)
         reset_body = script[reset_start:reset_end]
 
         self.assertNotIn("showFeedback", reset_body)

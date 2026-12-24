@@ -6,6 +6,7 @@ from typing import Any
 from src.literature_review.api import APIResponseError, load_prompt
 from src.literature_review.base import RuntimeAwareAgent
 from src.literature_review.citations import CITATION_PATTERN
+from src.literature_review.quantities import directions, numbers, quantitative_bindings
 
 __all__ = [
     "ReviewerAgent",
@@ -605,22 +606,6 @@ _NEGATION = re.compile(
     r"cannot|can't|doesn't|don't|didn't|isn't|aren't|wasn't|weren't)\b",
     re.IGNORECASE,
 )
-_NUMBER = re.compile(
-    r"(?<![A-Za-z])[-+]?\d+(?:\.\d+)?(?:%|\s*(?:ms|s|mb|gb|kb))?",
-    re.IGNORECASE,
-)
-_DIRECTION_GROUPS = {
-    "increase": re.compile(
-        r"\b(?:increase[sd]?|improve[sd]?|higher|rise[sn]?|grow(?:s|th)?|"
-        r"outperform(?:s|ed)?)\b",
-        re.IGNORECASE,
-    ),
-    "decrease": re.compile(
-        r"\b(?:decrease[sd]?|reduce[sd]?|lower|decline[sd]?|drop[sp]?|"
-        r"degrade[sd]?|underperform(?:s|ed)?)\b",
-        re.IGNORECASE,
-    ),
-}
 _MODAL_GROUPS = {
     "possible": re.compile(
         r"\b(?:may|might|could|can|possibly|potentially)\b",
@@ -646,13 +631,30 @@ _NAMED_ANCHOR = re.compile(
 )
 
 
+def _join_prose_lines(markdown: str) -> str:
+    # Soft wraps can separate metrics from citations. Markdown block boundaries
+    # (especially headings and table rows) must not merge adjacent claims.
+    lines: list[str] = []
+    in_prose = False
+    for line in markdown.splitlines():
+        line = line.strip()
+        prose = bool(line) and not line.startswith(("#", "|", "```", ">"))
+        starts_item = re.match(r"^(?:[-*+]|\d+\.)\s", line)
+        if prose and in_prose and not starts_item:
+            lines[-1] += " " + line
+        else:
+            lines.append(line)
+        in_prose = prose
+    return "\n".join(lines)
+
+
 def _semantic_context_drift(
     before_markdown: str,
     after_markdown: str,
     pattern: re.Pattern[str],
 ) -> list[dict[str, Any]]:
-    before = _citation_contexts(before_markdown, pattern)
-    after = _citation_contexts(after_markdown, pattern)
+    before = _citation_contexts(_join_prose_lines(before_markdown), pattern)
+    after = _citation_contexts(_join_prose_lines(after_markdown), pattern)
     if [item[0] for item in before] != [item[0] for item in after]:
         return []
     drift: list[dict[str, Any]] = []
@@ -688,15 +690,9 @@ def _semantic_signature(
         "negation": sorted(
             match.group(0).lower() for match in _NEGATION.finditer(content)
         ),
-        "numbers": sorted(
-            " ".join(match.group(0).lower().split())
-            for match in _NUMBER.finditer(content)
-        ),
-        "direction": sorted(
-            name
-            for name, expression in _DIRECTION_GROUPS.items()
-            if expression.search(content)
-        ),
+        "numbers": numbers(content),
+        "direction": directions(content),
+        "quantitative_bindings": quantitative_bindings(content, include_trends=True),
         "modality": sorted(
             name
             for name, expression in _MODAL_GROUPS.items()

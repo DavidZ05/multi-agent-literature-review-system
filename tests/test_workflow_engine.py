@@ -1043,6 +1043,62 @@ class DurableHandlerTests(unittest.TestCase):
             "discovery produced no candidate papers",
         )
 
+    def test_replayed_screening_restores_wait_before_seed_only_drafting(self) -> None:
+        write_sample_corpus(self.corpus_path)
+        service = DiscoveryService(
+            QueryPlanner(max_results=1),
+            {"arxiv": FixtureProvider("arxiv", ())},
+        )
+        drafting = RecordingHandler(WorkflowStage.COMPLETED, "final/survey.json")
+        engine = PersistentWorkflowEngine(
+            self.store,
+            self.artifacts,
+            {
+                WorkflowStage.PLANNING: PlanningHandler(discovery_enabled=True),
+                WorkflowStage.DISCOVERING: DiscoveryHandler(service),
+                WorkflowStage.SCREENING: ScreeningHandler(),
+                WorkflowStage.AWAITING_CORPUS_APPROVAL: ApprovalGateHandler(
+                    ApprovalService(self.store)
+                ),
+                WorkflowStage.DRAFTING: drafting,
+            },
+        )
+        save = self.store.put_checkpoint
+
+        def interrupt_after_save(checkpoint):
+            save(checkpoint)
+            if checkpoint.stage == WorkflowStage.SCREENING:
+                raise KeyboardInterrupt
+
+        with patch.object(self.store, "put_checkpoint", interrupt_after_save):
+            with self.assertRaises(KeyboardInterrupt):
+                engine.start("Agent memory", self.corpus_path)
+
+        run = next(r for r in self.store.list_runs() if r.topic == "Agent memory")
+        recovered = engine.resume(run.run_id)
+        self.assertEqual(recovered.status, RunStatus.WAITING)
+        self.assertEqual(recovered.current_stage, WorkflowStage.AWAITING_CORPUS_APPROVAL)
+        self.assertFalse(self.artifacts.exists(run.run_id, "discovery/approved_corpus.json"))
+        self.assertFalse(drafting.calls)
+        events = self.store.list_events(run.run_id)
+        self.assertIn("stage_checkpoint_reused", [event.event_type for event in events])
+        self.assertEqual(events[-1].payload["reason"], "discovery produced no candidate papers")
+        self.assertEqual(engine.resume(run.run_id).status, RunStatus.COMPLETED)
+        self.assertEqual(len(drafting.calls), 1)
+
+    def test_approval_transition_persists_wait_before_logging_transition(self) -> None:
+        screening = replace(self.context.run, current_stage=WorkflowStage.SCREENING)
+        self.store.update_run(screening)
+        engine = PersistentWorkflowEngine(
+            self.store, self.artifacts, {WorkflowStage.SCREENING: ScreeningHandler()}
+        )
+        with patch.object(self.store, "append_event", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                engine._advance(screening, WorkflowStage.AWAITING_CORPUS_APPROVAL)
+        saved = self.store.get_run(screening.run_id)
+        self.assertEqual(saved.current_stage, WorkflowStage.AWAITING_CORPUS_APPROVAL)
+        self.assertEqual(saved.status, RunStatus.WAITING)
+
     def test_all_provider_failures_enter_retry_wait(self) -> None:
         service = DiscoveryService(
             QueryPlanner(max_results=1),

@@ -1,4 +1,8 @@
 __pycache__/
+.mypy_cache/
+.ruff_cache/
+.superpowers/brainstorm/
+/outputs/intermediate/
 *.pyc
 *.egg-info/
 .venv/

@@ -65,7 +65,7 @@ class DocumentationSiteTests(unittest.TestCase):
         self.assertGreater(image.stat().st_size, 50_000)
 
     def test_release_version_is_consistent(self) -> None:
-        expected = "0.8.1"
+        expected = "0.8.2"
         sources = {
             "pyproject.toml": ROOT / "pyproject.toml",
             "package.json": ROOT / "package.json",
@@ -74,7 +74,7 @@ class DocumentationSiteTests(unittest.TestCase):
 
         for label, path in sources.items():
             self.assertIn(expected, path.read_text(encoding="utf-8"), label)
-        self.assertIn("## 0.8.1", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn("## 0.8.2", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

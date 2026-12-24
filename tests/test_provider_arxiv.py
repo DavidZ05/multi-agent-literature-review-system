@@ -50,6 +50,16 @@ class ArxivProviderTests(unittest.TestCase):
         )
         self.assertNotIn("\n", first.title)
 
+    def test_legacy_identifiers_keep_distinct_archive_prefixes(self) -> None:
+        provider = ArxivProvider(FakeTransport(), MemoryCache())
+        body = FIXTURE.replace(b"2304.03442", b"hep-th/9901001").replace(
+            b"2310.08560", b"astro-ph/9901001"
+        )
+        papers = provider._parse(body)
+        expected = ["hep-th/9901001", "astro-ph/9901001"]
+        self.assertEqual([paper.arxiv_id for paper in papers], expected)
+        self.assertEqual([paper.provider_id for paper in papers], expected)
+
     def test_builds_encoded_search_request_and_reuses_cache(self) -> None:
         transport = FakeTransport()
         cache = MemoryCache()

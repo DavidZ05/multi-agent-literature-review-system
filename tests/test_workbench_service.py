@@ -85,7 +85,8 @@ class WorkbenchServiceTests(unittest.TestCase):
         self.pending = candidate("cand_zulu", CandidateStatus.PENDING)
         self.store.upsert_candidate(self.older_run.run_id, self.pending)
         self.store.upsert_candidate(self.older_run.run_id, self.approved)
-        self.service = WorkbenchService(self.store)
+        self.artifact_root = Path(self.tmp.name) / "artifacts"
+        self.service = WorkbenchService(self.store, artifact_root=self.artifact_root)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -100,7 +101,10 @@ class WorkbenchServiceTests(unittest.TestCase):
         self.store.update_run(self.older_run)
 
     def test_list_runs_is_newest_first_with_complete_candidate_counts(self) -> None:
-        service = WorkbenchService(NoCandidateHydrationStore(self.store.path))
+        service = WorkbenchService(
+            NoCandidateHydrationStore(self.store.path),
+            artifact_root=self.artifact_root,
+        )
 
         result = service.list_runs()
 
@@ -783,7 +787,7 @@ class WorkbenchServiceTests(unittest.TestCase):
             calls.append(run_id)
             return engine.cancel(run_id)
 
-        service = WorkbenchService(self.store, cancel=cancel)
+        service = WorkbenchService(self.store, cancel=cancel, artifact_root=self.artifact_root)
 
         result = service.cancel_run(self.newer_run.run_id)
 
@@ -824,7 +828,7 @@ class WorkbenchServiceTests(unittest.TestCase):
             calls.append(run_id)
             return engine.cancel(run_id)
 
-        service = WorkbenchService(self.store, cancel=cancel)
+        service = WorkbenchService(self.store, cancel=cancel, artifact_root=self.artifact_root)
         missing_run_id = ResearchRun.create("Missing run").run_id
 
         with self.assertRaisesRegex(RunNotFoundError, missing_run_id):

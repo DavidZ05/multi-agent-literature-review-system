@@ -562,6 +562,48 @@ class PipelineTests(unittest.TestCase):
                     report["semantic_drift"][0]["changed_anchors"],
                 )
 
+    def test_polish_preserves_order_units_and_metric_bindings(self) -> None:
+        papers = [{
+            "citation_key": "alpha2024",
+            "title": "Model Alpha evaluation",
+            "contribution": "Reports accuracy, recall, and latency.",
+        }]
+        template = (
+            "## Abstract\nModel Alpha evaluation {} [alpha2024].\n\n"
+            "## Implications for Multi-Agent Literature Review Systems\n"
+            "Evidence remains traceable.\n\n## References\n"
+        )
+        cases = [
+            ("accuracy rose from 20% to 80%", "accuracy rose from 80% to 20%"),
+            ("accuracy\nwas 92%", "recall\nwas 92%"),
+            ("accuracy\nwas 92%", "accuracy\nwas 12%"),
+            ("accuracy was ninety percent\nfor Model Alpha", "accuracy was ten percent\nfor Model Alpha"),
+            ("accuracy rose by 5%", "accuracy fell by 5%"),
+            ("accuracy rose by 5%", "accuracy rose to 5%"),
+            ("latency was 12 ms", "latency was 12 minutes"),
+            ("latency was 12 minutes", "latency was 12 hours"),
+            ("accuracy was 92% and recall 12%", "recall was 92% and accuracy 12%"),
+            ("accuracy rose 5% and recall fell 5%", "accuracy fell 5% and recall rose 5%"),
+            ("accuracy rose and recall fell", "recall rose and accuracy fell"),
+            ("accuracy rose", "recall rose"),
+            ("accuracy was 92% and recall 12%", "accuracy was 12% and recall 92%"),
+        ]
+        reviewer = FinalVerificationReviewer()
+        for original, replacement in cases:
+            with self.subTest(original=original, replacement=replacement):
+                accepted = template.format(original)
+                self.assertEqual(reviewer.review(accepted, accepted, papers)["status"], "accepted")
+                report = reviewer.review(accepted, template.format(replacement), papers)
+                self.assertEqual(report["status"], "revise")
+                self.assertTrue(report["semantic_drift"])
+
+        report = reviewer.review(
+            template.format("may improve overall accuracy by 12%"),
+            template.format("could improve overall accuracy by 12 percent"),
+            papers,
+        )
+        self.assertEqual(report["status"], "accepted")
+
     def test_final_verification_accepts_semantically_safe_rewording(self) -> None:
         papers = [
             {

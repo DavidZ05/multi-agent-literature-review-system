@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -50,6 +51,12 @@ class FixtureTransport:
 
 class DiscoveryWorkflowTests(unittest.TestCase):
     def test_fixture_discovery_approval_and_drafting_end_to_end(self) -> None:
+        self._run_discovery(already_in_seed=False)
+
+    def test_rediscovered_seed_retains_its_only_citation_key(self) -> None:
+        self._run_discovery(already_in_seed=True)
+
+    def _run_discovery(self, *, already_in_seed: bool) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             store = SQLiteWorkflowStore(root / "workflow.db")
@@ -93,6 +100,12 @@ class DiscoveryWorkflowTests(unittest.TestCase):
                 },
             )
             seed = Path(__file__).resolve().parents[1] / "data" / "papers.json"
+            if not already_in_seed:
+                records = json.loads(seed.read_text(encoding="utf-8"))
+                seed = root / "seed.json"
+                seed.write_text(json.dumps([
+                    item for item in records if item["citation_key"] != "park2023generative"
+                ]), encoding="utf-8")
 
             waiting = engine.start("LLM agent memory", seed)
 
@@ -128,13 +141,15 @@ class DiscoveryWorkflowTests(unittest.TestCase):
             approved_corpus = artifacts.read_json(
                 completed.run_id, "discovery/approved_corpus.json"
             )
-            added_key = next(
+            keys = [
                 item["citation_key"]
                 for item in approved_corpus
                 if item["title"].startswith("Generative Agents")
-                and item["citation_key"] != "park2023generative"
-            )
-            self.assertIn(f"[{added_key}]", survey)
+            ]
+            self.assertEqual(len(keys), 1)
+            if already_in_seed:
+                self.assertEqual(keys, ["park2023generative"])
+            self.assertIn(f"[{keys[0]}]", survey.split("## References")[0])
             reopened = SQLiteWorkflowStore(root / "workflow.db")
             reopened.initialize()
             self.assertEqual(

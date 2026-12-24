@@ -144,6 +144,69 @@ Reflective memory improved evaluation accuracy [memorypaper]. It reduced repeate
         self.assertFalse(report["accepted"])
         self.assertEqual(report["blocking_count"], 1)
 
+    def test_quantitative_claims_require_local_ordered_support(self) -> None:
+        cases = [
+            ("accuracy reached 92%", "accuracy reached 12%"),
+            ("accuracy reached 92%", "accuracy reached 192%"),
+            ("accuracy reached 92%", "accuracy reached 92"),
+            ("accuracy reached 92%", "accuracy improved"),
+            ("accuracy reached 92%", "accuracy reached 12%. Recall reached 92%"),
+            ("accuracy reached 92%", "accuracy reached 12%. Reflective memory evaluation accuracy reached 92%"),
+            ("accuracy reached 92%", "accuracy reached 12% and recall reached 92%"),
+            ("accuracy rose from 20% to 80%", "accuracy rose from 80% to 20%"),
+            ("accuracy rose by 5%", "accuracy fell by 5%"),
+            ("accuracy rose by 5%", "accuracy rose to 5%"),
+            ("accuracy rose by 5%", "accuracy rose by 5 percentage points"),
+            ("latency was 2.5 ms", "latency was 2.5 s"),
+            ("latency was 2.5 ms", "latency was 2.5"),
+            ("accuracy changed by -0.5%", "accuracy changed by +0.5%"),
+            ("accuracy was 92% and recall 12%", "recall was 92% and accuracy 12%"),
+            ("accuracy rose 5% and recall fell 5%", "accuracy fell 5% and recall rose 5%"),
+            ("accuracy was 92% and recall 92%", "accuracy and recall were 92%"),
+            ("accuracy was at least 92%", "accuracy was at most 92%"),
+            ("accuracy improved", "accuracy decreased"),
+            ("accuracy improved", "accuracy remained unchanged and recall improved"),
+            ("Smith et al. reported 92%", "Jones et al. reported 92%"),
+            ("accuracy improved", "recall improved. Reflective memory evaluation accuracy decreased"),
+            ("accuracy reached ninety percent", "accuracy reached twelve percent"),
+            ("accuracy reached 92%", "overall accuracy reached 92%"),
+        ]
+        verifier = ClaimVerifier()
+        for claim, evidence in cases:
+            with self.subTest(claim=claim, evidence=evidence):
+                claims = ClaimExtractor().extract(
+                    self.run.run_id,
+                    f"Reflective memory evaluation {claim} [memorypaper].",
+                    draft_version=1,
+                )
+                chunk = replace(self.chunk, text=f"Reflective memory evaluation {evidence}.")
+                results = verifier.verify(claims, [self.document], [chunk])
+                self.assertTrue(results[0].blocking)
+                self.assertNotEqual(results[0].status, VerificationStatus.SUPPORTED)
+                self.assertFalse(verifier.report(claims, results)["accepted"])
+                self.assertEqual(results[0].evidence_pages, (2,))
+
+    def test_quantitative_support_accepts_matching_evidence_in_context(self) -> None:
+        for claim, evidence in [
+            ("accuracy reached 92%", "accuracy reached 92 percent"),
+            ("latency was 2.5 ms", "latency was 2.5ms"),
+            ("accuracy rose from 20% to 80%", "accuracy rose from 20% to 80%"),
+            ("accuracy was 92% and recall 12%", "accuracy was 92% and recall 12%"),
+        ]:
+            with self.subTest(claim=claim):
+                claims = ClaimExtractor().extract(
+                    self.run.run_id,
+                    f"Reflective memory evaluation {claim} [memorypaper].",
+                    draft_version=1,
+                )
+                chunk = replace(
+                    self.chunk,
+                    text=f"We ran 10 trials. Reflective memory evaluation {evidence}.",
+                )
+                result = ClaimVerifier().verify(claims, [self.document], [chunk])[0]
+                self.assertEqual(result.status, VerificationStatus.SUPPORTED)
+                self.assertFalse(result.blocking)
+
     def test_unavailable_full_text_is_explicitly_blocking(self) -> None:
         unavailable = DocumentRecord.unavailable(
             self.run.run_id,
