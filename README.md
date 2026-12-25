@@ -301,9 +301,10 @@ mkdocs build --strict
 npm run test:docs:browser
 ```
 
-GitHub Actions runs the suite and wheel smoke tests on macOS and Linux with
-Python 3.11 and 3.12, plus the Workbench end-to-end suite in Chromium. Live
-provider checks are opt-in:
+CI runs on branch pushes and pull requests, not on tag pushes. To check a
+tag separately, use `gh workflow run ci.yml --ref TAG`. CI tests the package
+on macOS and Linux with Python 3.11 and 3.12, and the Workbench and docs
+in Chromium with Node.js 24. Live provider checks are opt-in:
 
 ```bash
 RUN_LIVE_PROVIDER_TESTS=1 python3 -m unittest tests.test_live_providers -v

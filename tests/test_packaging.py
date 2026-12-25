@@ -9,6 +9,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackagingTests(unittest.TestCase):
+    def test_ci_skips_tag_pushes_and_all_actions_are_pinned(self) -> None:
+        workflows = ROOT / ".github" / "workflows"
+        triggers = (workflows / "ci.yml").read_text(encoding="utf-8").split("\npermissions:", 1)[0]
+        self.assertRegex(triggers, r"(?m)^  push:\n(?:    #.*\n)*    branches: \['\*\*'\]$")
+        self.assertNotRegex(triggers, r"(?m)^    tags:")
+        self.assertIn("  pull_request:", triggers)
+        self.assertIn("  workflow_dispatch:", triggers)
+        for path in (workflows / "ci.yml", workflows / "docs.yml"):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if "uses:" in line:
+                    self.assertRegex(line, r"uses: actions/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
+
     def test_github_actions_ci_runs_unit_tests(self) -> None:
         workflow = ROOT / ".github" / "workflows" / "ci.yml"
 

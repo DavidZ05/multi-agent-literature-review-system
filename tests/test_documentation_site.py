@@ -41,9 +41,8 @@ class DocumentationSiteTests(unittest.TestCase):
         )
 
         self.assertIn("mkdocs build --strict", workflow)
-        self.assertRegex(workflow, r"actions/configure-pages@v\d+")
-        self.assertRegex(workflow, r"actions/upload-pages-artifact@v\d+")
-        self.assertRegex(workflow, r"actions/deploy-pages@v\d+")
+        for action in ("configure-pages", "upload-pages-artifact", "deploy-pages"):
+            self.assertRegex(workflow, rf"uses: actions/{action}@[0-9a-f]{{40}} # v\d+\.\d+\.\d+")
         self.assertIn("pages: write", workflow)
         self.assertIn("id-token: write", workflow)
 
