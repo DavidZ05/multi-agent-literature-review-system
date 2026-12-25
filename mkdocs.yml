@@ -31,6 +31,7 @@ nav:
       - 中文快速开始: zh/quick-start.md
       - Configuration: configuration.md
   - Understand:
+      - Research plans: research-plans.md
       - Workflow: workflow.md
       - Reliability and audit: reliability.md
       - Security model: security.md
@@ -38,6 +39,7 @@ nav:
       - Plugins: plugins.md
       - Roadmap: roadmap.md
   - Release notes:
+      - v0.9.0: releases/v0.9.0.md
       - v0.8.2: releases/v0.8.2.md
       - v0.8.1: releases/v0.8.1.md
 

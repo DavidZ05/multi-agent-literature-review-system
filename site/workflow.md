@@ -6,18 +6,29 @@ state machine advances.
 
 ```mermaid
 flowchart TD
-    A[Research request] -->|Discovery enabled| B[Discovery and screening]
+    T0[Topic and profile] --> P0[Research Planner]
+    P0 --> A0{Human plan approval}
+    A0 -->|Edit| P0
+    A0 -->|Approve| A[Research request]
+    L[Legacy Memory start] --> A
+    A -->|Discovery enabled| B[Discovery and screening]
     A -->|Seed only| P{Full text enabled?}
     B --> C[Human corpus review]
     C -->|Resume after decisions| P
     P -->|Yes| Q[Acquire PDFs and index passages]
-    Q --> D[Writer draft]
-    P -->|No| D
-    D --> E[Expert review panel]
-    E --> F[Review synthesizer]
-    F -->|Revise within limit| D
-    F -->|Stalled or exhausted| X[Stop for review]
-    F -->|Accept| G[Polisher]
+    Q --> S[Search Agent]
+    P -->|No| S
+    S -->|Search report| D[Writer]
+    D -->|Draft| CA[Citation Auditor]
+    D -->|Draft| DE[Domain Expert]
+    D -->|Draft| SM[Structure Mentor]
+    CA -->|Citation audit| F[Review Synthesizer]
+    DE -->|Domain review| F
+    SM -->|Structure review| F
+    F -->|Revision plan| O{Orchestrator}
+    O -->|Revise with panel feedback| D
+    O -->|Stalled or exhausted| X[Stop for review]
+    O -->|Accepted draft| G[Polisher]
     G --> H[Final verification]
     H -->|Pass| V{Full text enabled?}
     H -->|Reject edit| R[Recheck accepted draft]
@@ -32,6 +43,11 @@ flowchart TD
     U -->|Accept unavailable text risk| I
 ```
 
+## Research plan
+
+[Preview and approve a plan](research-plans.md) before submitting a General
+or Custom job. The legacy Memory workflow can start without this step.
+
 ## Discovery and screening
 
 arXiv and Semantic Scholar providers normalize results into a shared candidate
@@ -44,13 +60,26 @@ An approved candidate receives a deterministic citation key and joins the
 validated corpus. Rejected and deferred candidates remain in the decision
 history. Material metadata changes invalidate stale approval fingerprints.
 Resolve each pending candidate, then resume. With zero approvals, Writer uses
-the supplied seed corpus. Matching source identifiers retain the seed key.
+the supplied seed corpus. Without seed papers, at least one approval is
+required. Matching source identifiers retain the seed key.
 
 ## Draft and expert feedback
 
 Writer receives the approved search report. Independent reviewer roles assess
 coverage, argument structure, claim-source alignment, and process reliability.
-The synthesizer returns blocking findings to Writer for a bounded revision loop.
+Review Synthesizer receives **three reports**, not the draft. The orchestrator
+combines its revision plan with those reports for Writer. The three input
+arrows show data dependencies, not parallel execution.
+
+| Reviewer | Input | Report sent to Review Synthesizer |
+| --- | --- | --- |
+| Citation Auditor | Draft and approved papers | `citation_audit.json` |
+| Domain Expert | Draft, approved papers and search report | `domain_review.json` |
+| Structure Mentor | Draft | `structure_review.json` |
+
+The result is `revision_plan.json`. Writer can revise twice. An identical
+rejected draft or exhausted limit stops the run without a successful survey.
+The synthesizer does not initiate another search.
 
 ## Polish and final verification
 
@@ -66,4 +95,6 @@ Audit ZIP export is available on request.
 Checkpoints are reused only when input fingerprints match and every recorded
 artifact retains its expected SHA-256 hash. Safe Workbench jobs can recover
 after backend restart; malformed or exhausted recovery requests fail closed for
-human inspection.
+human inspection. On an interrupted drafting attempt, inspect **Agent
+timeline** to see which results were reused. Search, Citation Auditor and
+Final Verification rerun within each replayed drafting attempt.

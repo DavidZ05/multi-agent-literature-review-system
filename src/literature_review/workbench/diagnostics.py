@@ -96,6 +96,20 @@ class RuntimeDiagnostics:
         config = request.get("runtime_config", {})
         return config if isinstance(config, dict) else {}
 
+    def seed_records(self, run_id: str) -> list[object] | None:
+        # Older runs may lack request metadata. Only a known empty array is seedless.
+        path = self.stored_request(run_id).get("corpus_path")
+        if not isinstance(path, str) or not path:
+            return None
+        try:
+            corpus = Path(path)
+            if not corpus.is_file():
+                return None
+            records = json.loads(corpus.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return None
+        return records if isinstance(records, list) else None
+
     @staticmethod
     def _current_executor(run: ResearchRun, backend: str) -> str:
         stage = run.current_stage.value
@@ -231,6 +245,13 @@ class DiscoveryDiagnostics:
             for candidate in candidate_list
         )
         corpus_alignment = self._corpus_alignment(run)
+        needs_paper = (
+            run.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL
+            and run.status == RunStatus.WAITING
+            and corpus_alignment["status"] == "empty"
+            and not any(item.status == CandidateStatus.APPROVED for item in candidate_list)
+        )
+        discovery_enabled = discovery_enabled or needs_paper
         issue = "not_run"
         if discovery_enabled:
             if run.status == RunStatus.ACTIVE and run.current_stage in {
@@ -248,6 +269,8 @@ class DiscoveryDiagnostics:
                 issue = "zero_candidates"
             elif total_failures:
                 issue = "partial_provider_failure"
+            elif needs_paper:
+                issue = "empty_corpus"
             else:
                 issue = "ok"
         return {
@@ -291,6 +314,7 @@ class DiscoveryDiagnostics:
                 issue,
                 provider_stats.values(),
                 corpus_alignment,
+                needs_paper,
             ),
         }
 
@@ -306,18 +330,11 @@ class DiscoveryDiagnostics:
         return "provider_error"
 
     def _corpus_alignment(self, run: ResearchRun) -> dict[str, object]:
-        request = self.runtime.stored_request(run.run_id)
-        corpus_path = request.get("corpus_path")
-        if not isinstance(corpus_path, str) or not corpus_path:
-            return {"status": "unknown", "overlap_terms": []}
+        records = self.runtime.seed_records(run.run_id)
+        if records == []:
+            return {"status": "empty", "overlap_terms": []}
         topic_tokens = self._meaningful_tokens(run.topic)
-        if not topic_tokens:
-            return {"status": "unknown", "overlap_terms": []}
-        try:
-            records = json.loads(Path(corpus_path).read_text(encoding="utf-8"))
-        except Exception:
-            return {"status": "unknown", "overlap_terms": []}
-        if not isinstance(records, list):
+        if records is None or not topic_tokens:
             return {"status": "unknown", "overlap_terms": []}
         corpus_text = " ".join(
             " ".join(
@@ -373,6 +390,7 @@ class DiscoveryDiagnostics:
         issue: str,
         provider_stats: Iterable[Mapping[str, object]],
         corpus_alignment: Mapping[str, object],
+        needs_paper: bool,
     ) -> list[str]:
         recommendations: list[str] = []
         if issue == "provider_failure":
@@ -398,7 +416,9 @@ class DiscoveryDiagnostics:
                 "last_error_category"
             ) in {"network_unavailable", "timeout"}:
                 recommendations.append("retry_discovery_later")
-        if issue == "zero_candidates":
+        if needs_paper:
+            recommendations.append("approve_or_retry")
+        elif issue == "zero_candidates" and corpus_alignment["status"] != "empty":
             recommendations.append("continue_with_seed_corpus")
         return list(dict.fromkeys(recommendations))
 

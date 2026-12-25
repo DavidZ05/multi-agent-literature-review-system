@@ -67,10 +67,10 @@ Use `literature-review close-discovery RUN_ID` to check readiness and
 `literature-review resume RUN_ID` to continue. Review the seed corpus first
 if discovery returned zero candidates.
 
-!!! note "Topic scope"
-    Discovery and storage accept arbitrary topics. The bundled deterministic
-    writing profile is specifically designed for memory-augmented LLM agents;
-    topic-general synthesis remains a roadmap item.
+!!! tip "Review a different topic"
+    Use a [General or Custom plan](research-plans.md) to change the writing
+    and review criteria. Legacy commands without a plan still use the memory
+    template, even when you change the discovery topic.
 
 ## Next steps
 

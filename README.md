@@ -6,11 +6,10 @@ A local-first, inspectable workflow for literature discovery, human corpus
 approval, multi-agent drafting and review, citation verification, optional PDF
 evidence checking, and reproducible audit export.
 
-The bundled deterministic review profile targets **memory-augmented LLM
-agents**. Discovery, persistence, approval, evidence, and audit infrastructure
-are reusable across topics; arbitrary-domain final synthesis still requires a
-future topic-general review profile. Agent plugins can customize generative
-roles, but they do not replace the protected review rubric.
+Select **General** for a new topic, **Custom** to supply your own outline, or
+**Memory** for the original agent-memory survey. Preview and approve the
+[research plan](site/research-plans.md) before discovery. Deterministic drafts
+organize approved records; verify the findings before citing them.
 
 ## Quick Start
 
@@ -52,11 +51,10 @@ literature-review-workbench
 Only one Workbench backend may own a database at a time. A second launch exits
 with a clear error instead of changing the live instance's durable Job state.
 
-The UI creates and resumes runs, reviews candidates and claim evidence, imports
-local PDFs, exports results, and manages terminal runs. SQLite-backed events
-update the page, with polling on disconnect. After a restart, check the run
-stage and events to confirm progress. See [recovery behavior](site/reliability.md).
-Each mutation displays its equivalent CLI command.
+Review the plan and Agent timeline in the run detail. Checkpoints let
+interrupted drafts reuse verified upstream work. The Workbench also handles
+paper and evidence decisions, PDF imports, exports, and terminal-run deletion.
+See [recovery behavior](site/reliability.md).
 
 Custom paths precede the subcommand:
 
@@ -69,7 +67,7 @@ literature-review \
 
 ## Persistent CLI
 
-Create a resumable run:
+Start the memory example (for other topics use [plan and approve](site/research-plans.md)):
 
 ```bash
 literature-review start \
@@ -260,6 +258,7 @@ site/                         GitHub Pages documentation source
 outputs/                      default one-shot artifacts
 prompts/                      archived course role specifications
 src/literature_review/        canonical package
+  profiles/ and planning/     review contracts and local planning
   documents/                  PDF acquisition and parsing
   discovery/                  search, normalization, screening, approval
   plugins/                    provider and agent registries

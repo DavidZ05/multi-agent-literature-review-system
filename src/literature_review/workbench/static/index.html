@@ -87,6 +87,14 @@
               <dd id="runtime-error">—</dd>
             </div>
           </dl>
+          <details class="run-insight" id="research-plan" hidden>
+            <summary><span data-i18n="researchPlan">Research plan</span><span class="insight-note" id="plan-profile"></span></summary>
+            <div class="plan-grid" id="saved-plan-fields"></div>
+          </details>
+          <details class="run-insight" id="agent-timeline" hidden>
+            <summary><span data-i18n="agentTimeline">Agent timeline</span><span class="insight-note" id="timeline-latest"></span></summary>
+            <ol id="timeline-events"></ol>
+          </details>
           <section class="discovery-panel" id="discovery-panel" aria-labelledby="discovery-summary-title" hidden>
             <div class="discovery-panel-head">
               <h3 id="discovery-summary-title" data-i18n="discoverySummaryTitle">Discovery summary</h3>
@@ -150,7 +158,7 @@
             <div class="table-state" id="candidates-empty" data-i18n="noCandidates" hidden>No candidates match this filter.</div>
             <div class="table-state discovery-empty" id="discovery-empty" hidden>
               <strong data-i18n="discoveryEmptyTitle">Discovery completed with no approval candidates.</strong>
-              <p data-i18n="discoveryEmptyHint">The providers returned no new papers after deduplication and screening. Try a broader topic, a higher maximum result count, or another provider.</p>
+              <p id="discovery-empty-hint" data-i18n="discoveryEmptyHint">The providers returned no new papers after deduplication and screening. Try a broader topic, a higher maximum result count, or another provider.</p>
             </div>
           </div>
         </section>
@@ -228,10 +236,17 @@
         <h2 id="new-run-heading" data-i18n="newRun">New discovery run</h2>
         <button class="icon-button" type="button" data-close-dialog="new-run-dialog" aria-label="Close" data-i18n-aria="close">×</button>
       </div>
+      <label for="new-run-profile" data-i18n="reviewProfile">Review profile</label>
+      <select class="field" id="new-run-profile" name="profile">
+        <option value="memory" data-i18n="profile_memory">Memory</option>
+        <option value="general" data-i18n="profile_general">General</option>
+        <option value="custom" data-i18n="profile_custom">Custom</option>
+      </select>
       <label for="new-run-topic" data-i18n="topic">Topic</label>
-      <input class="field" id="new-run-topic" name="topic" required autocomplete="off">
+      <input class="field" id="new-run-topic" name="topic" required autocomplete="off" autofocus>
       <label for="new-run-corpus" data-i18n="corpusPath">Corpus path</label>
-      <input class="field mono" id="new-run-corpus" name="corpus_path" required autocomplete="off">
+      <input class="field mono" id="new-run-corpus" name="corpus_path" aria-describedby="corpus-hint" required autocomplete="off">
+      <p class="field-hint" id="corpus-hint" hidden></p>
       <label class="check-row" for="new-run-discover">
         <input id="new-run-discover" name="discover" type="checkbox" checked>
         <span data-i18n="enableDiscovery">Discover additional literature</span>
@@ -246,12 +261,31 @@
       </fieldset>
       <label for="new-run-max-results" data-i18n="maxResults">Maximum results per query</label>
       <input class="field number-field" id="new-run-max-results" name="max_results" type="number" value="10" min="1" max="50" required>
-      <label for="new-run-queries" data-i18n="customQueries">Custom queries</label>
-      <textarea class="field mono" id="new-run-queries" name="queries" rows="4" maxlength="2407" data-i18n-placeholder="customQueriesPlaceholder"></textarea>
-      <p class="field-hint" data-i18n="customQueriesHint">Optional. Enter one exact scholarly query per line; leave blank to use four generated queries.</p>
-      <div class="dialog-actions">
-        <button class="wb-btn" type="button" data-close-dialog="new-run-dialog" data-i18n="close">Close</button>
-        <button class="wb-btn primary" id="start-run-button" type="submit" data-i18n="startRun">Start run</button>
+      <div id="legacy-queries">
+        <label for="new-run-queries" data-i18n="customQueries">Custom queries</label>
+        <textarea class="field mono" id="new-run-queries" name="queries" rows="4" maxlength="2407" data-i18n-placeholder="customQueriesPlaceholder"></textarea>
+        <p class="field-hint" data-i18n="customQueriesHint">Optional. Enter one exact scholarly query per line; leave blank to use four generated queries.</p>
+      </div>
+      <section id="plan-preview" aria-labelledby="plan-heading" hidden>
+        <div class="plan-header">
+          <h3 id="plan-heading" tabindex="-1" data-i18n="researchPlan">Research plan</h3>
+          <button class="text-button" id="discard-plan-button" type="button" data-i18n="discardPlan">Discard plan</button>
+        </div>
+        <p id="plan-context"></p>
+        <p class="dialog-intro" data-i18n="planHint">One item per line. All fields are required.</p>
+        <div class="plan-grid" id="plan-fields"></div>
+        <label class="check-row" for="plan-approved">
+          <input id="plan-approved" type="checkbox">
+          <span data-i18n="planApproval">I approve this research plan.</span>
+        </label>
+      </section>
+      <div class="run-footer">
+        <p id="new-run-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="wb-btn" type="button" data-close-dialog="new-run-dialog" data-i18n="close">Close</button>
+          <button class="wb-btn" id="preview-plan-button" type="button" data-i18n="previewPlan">Preview plan</button>
+          <button class="wb-btn primary" id="start-run-button" type="submit" data-i18n="startRun">Start run</button>
+        </div>
       </div>
     </form>
   </dialog>

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -9,23 +8,28 @@ import secrets
 import sqlite3
 import time
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import urlsplit
 
 from src.literature_review.activity import RunBusy, RunDeletionBusy
 from src.literature_review.models import CandidateStatus
+from src.literature_review.planning import ResearchPlanner
 from src.literature_review.storage import (
     CandidateDecisionNotAllowedError,
     CandidateNotFoundError,
     LocalArtifactStore,
     RunNotFoundError,
 )
+from src.literature_review.workbench import request_validation as validation
+from src.literature_review.workbench.discovery_service import EmptyCorpusError
 from src.literature_review.workbench.jobs import (
     DuplicateResumeJobError,
     JobNotFoundError,
     RetryDiscoveryRequest,
     StartRunRequest,
     WorkflowJobManager,
+    approved_plan,
 )
+from src.literature_review.workbench.request_validation import APIError as _APIError
 from src.literature_review.workbench.service import (
     PendingCandidatesError,
     RunDeletionConflictError,
@@ -47,30 +51,6 @@ _CONTENT_SECURITY_POLICY = (
     "frame-ancestors 'none'"
 )
 _CONFIG_MARKER = b"__WORKBENCH_CONFIG__"
-
-
-class _APIError(Exception):
-    def __init__(
-        self,
-        status: int,
-        code: str,
-        message: str,
-        **fields: object,
-    ) -> None:
-        self.status = status
-        self.code = code
-        self.message = message
-        self.fields = fields
-        super().__init__(message)
-
-    def payload(self) -> dict[str, object]:
-        return {
-            "error": {
-                "code": self.code,
-                "message": self.message,
-                **self.fields,
-            }
-        }
 
 
 class WorkbenchHTTPServer(ThreadingHTTPServer):
@@ -100,6 +80,8 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
                 "workbench service and job manager artifact roots must match"
             )
         self.workbench_service = service
+        # HTTP always advertises the plan fields, even on pre-plan runs.
+        self.workbench_service.include_empty_plan_details = True
         self.job_manager = job_manager
         self.mutation_token = (
             secrets.token_urlsafe() if mutation_token is None else mutation_token
@@ -232,6 +214,8 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 "Pending candidates must be resolved first.",
                 pending_count=exc.pending_count,
             )
+        except EmptyCorpusError as exc:
+            self._send_error(409, "empty_corpus", str(exc), run_id=exc.run_id)
         except CandidateDecisionNotAllowedError as exc:
             self._send_error(
                 409,
@@ -332,6 +316,14 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         if query:
             raise _APIError(400, "invalid_request", "Request validation failed.")
 
+        if segments == ["api", "plan"]:
+            body = self._read_json_body()
+            self._require_fields(body, {"topic", "profile"})
+            topic = self._string_field(body, "topic").strip()
+            profile = self._string_field(body, "profile")
+            if len(topic) > 250 or profile not in {"memory", "general", "custom"}:
+                raise ValueError("invalid topic or profile")
+            return 200, ResearchPlanner().plan(topic, profile=profile).to_dict()
         if segments == ["api", "runs"]:
             body = self._read_json_body()
             return 202, self._start_run(body)
@@ -383,17 +375,27 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
     def _start_run(self, body: Mapping[str, object]) -> dict[str, object]:
         required = {"topic", "corpus_path", "discover", "providers", "max_results"}
-        optional = {"queries", "full_text"}
+        optional = {"queries", "full_text", "research_plan", "plan_approved"}
         if not required <= set(body) or set(body) - required - optional:
             raise _APIError(400, "invalid_request", "Request validation failed.")
+        plan = approved_plan(body)
+        corpus = body["corpus_path"]
+        queries = body.get("queries", [])
+        if not isinstance(corpus, str) or not isinstance(queries, list):
+            raise ValueError("invalid corpus_path or queries")
+        if not isinstance(body["providers"], list):
+            raise ValueError("providers must be a list")
+        if not corpus.strip() and (plan is None or plan.profile == "memory"):
+            corpus = self.server.default_corpus_path
         request = StartRunRequest(
-            topic=body["topic"],  # type: ignore[arg-type]
-            corpus_path=body["corpus_path"],  # type: ignore[arg-type]
+            topic=self._string_field(body, "topic"),
+            corpus_path=Path(corpus) if corpus and corpus.strip() else None,
             discovery_enabled=body["discover"],  # type: ignore[arg-type]
             full_text_enabled=body.get("full_text", False),  # type: ignore[arg-type]
             providers=body["providers"],  # type: ignore[arg-type]
             max_results=body["max_results"],  # type: ignore[arg-type]
-            query_texts=body.get("queries", ()),  # type: ignore[arg-type]
+            query_texts=tuple(queries),
+            research_plan=plan,
         )
         return self.server.job_manager.submit_start(request)
 
@@ -489,28 +491,12 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         raise _APIError(404, "not_found", "The requested resource was not found.")
 
     def _require_mutation_access(self) -> None:
-        tokens = self.headers.get_all("X-Workbench-Token", [])
-        if len(tokens) != 1 or not hmac.compare_digest(
-            tokens[0],
-            self.server.mutation_token,
-        ):
-            raise _APIError(403, "forbidden", "Mutation access was denied.")
-
-        origins = self.headers.get_all("Origin", [])
-        if not origins:
-            return
-        if len(origins) != 1 or self._normalize_origin(origins[0]) not in (
-            self.server.allowed_origins
-        ):
-            raise _APIError(403, "forbidden", "Mutation access was denied.")
+        validation.require_mutation_access(
+            self.headers, self.server.mutation_token, self.server.allowed_origins
+        )
 
     def _require_allowed_host(self, *, include_body: bool = True) -> bool:
-        hosts = self.headers.get_all("Host", [])
-        if (
-            len(hosts) == 1
-            and hosts[0].isascii()
-            and hosts[0].strip().lower() in self.server.allowed_hosts
-        ):
+        if validation.has_allowed_host(self.headers, self.server.allowed_hosts):
             return True
         self._send_error(
             421,
@@ -520,94 +506,16 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         )
         return False
 
-    @staticmethod
-    def _normalize_origin(origin: str) -> str | None:
-        try:
-            parsed = urlsplit(origin)
-            port = parsed.port
-        except ValueError:
-            return None
-        if (
-            parsed.scheme.lower() != "http"
-            or parsed.hostname is None
-            or port is None
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-            or parsed.path not in {"", "/"}
-        ):
-            return None
-        return f"http://{parsed.hostname.lower()}:{port}"
-
     def _read_json_body(self) -> Mapping[str, object]:
-        content_type = self.headers.get_content_type()
-        if content_type != "application/json":
-            raise _APIError(
-                415,
-                "unsupported_media_type",
-                "Content-Type must be application/json.",
-            )
-        if self.headers.get_all("Transfer-Encoding", []):
-            raise _APIError(400, "invalid_request", "Request body is invalid.")
-        content_lengths = self.headers.get_all("Content-Length", [])
-        if len(content_lengths) != 1:
-            raise _APIError(400, "invalid_request", "Request body is invalid.")
-        content_length = content_lengths[0]
-        if (
-            not content_length
-            or not content_length.isascii()
-            or not content_length.isdigit()
-            or (len(content_length) > 1 and content_length.startswith("0"))
-        ):
-            raise _APIError(400, "invalid_request", "Request body is invalid.")
-        length = int(content_length)
-        if length > MAX_JSON_BODY_BYTES:
-            raise _APIError(
-                413,
-                "payload_too_large",
-                "Request body exceeds the 1 MiB limit.",
-            )
-        try:
-            value = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise _APIError(
-                400,
-                "invalid_json",
-                "Request body must contain valid JSON.",
-            ) from exc
-        if not isinstance(value, dict):
-            raise _APIError(
-                400,
-                "invalid_request",
-                "Request body must be a JSON object.",
-            )
-        return value
+        return validation.read_json_body(
+            self.headers, self.rfile, max_bytes=MAX_JSON_BODY_BYTES
+        )
 
     def _require_empty_body(self) -> None:
-        if self.headers.get_all("Transfer-Encoding", []):
-            raise _APIError(400, "invalid_request", "Request body is invalid.")
-        content_lengths = self.headers.get_all("Content-Length", [])
-        if not content_lengths:
-            return
-        if len(content_lengths) != 1 or content_lengths[0] != "0":
-            raise _APIError(400, "invalid_request", "Request body is invalid.")
+        validation.require_empty_body(self.headers)
 
     def _request_target(self) -> tuple[list[str], dict[str, list[str]]]:
-        parsed = urlsplit(self.path)
-        try:
-            segments = [
-                unquote(segment, encoding="utf-8", errors="strict")
-                for segment in parsed.path.split("/")
-                if segment
-            ]
-        except UnicodeDecodeError as exc:
-            raise _APIError(
-                400,
-                "invalid_request",
-                "Request target is invalid.",
-            ) from exc
-        return segments, parse_qs(parsed.query, keep_blank_values=True)
+        return validation.request_target(self.path)
 
     @staticmethod
     def _candidate_status(
@@ -737,20 +645,10 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         segments, query = self._request_target()
         if segments != ["api", "stream"]:
             raise _APIError(404, "not_found", "The requested resource was not found.")
-        if query and set(query) != {"after"}:
-            raise _APIError(400, "invalid_request", "Request validation failed.")
-        values: list[str] = []
-        if "after" in query:
-            values.extend(query["after"])
-        header_values = self.headers.get_all("Last-Event-ID", [])
-        if len(header_values) > 1 or (values and header_values):
-            raise _APIError(400, "invalid_request", "Request validation failed.")
-        values.extend(header_values)
-        if not values:
+        cursor = validation.event_stream_cursor(self.headers, query)
+        if cursor is None:
             return self.server.workbench_service.store.latest_workbench_event_id()
-        if len(values) != 1 or not values[0].isascii() or not values[0].isdigit():
-            raise _APIError(400, "invalid_request", "Request validation failed.")
-        return int(values[0])
+        return cursor
 
     def _serve_static(self, request_path: str) -> None:
         filename, content_type = _STATIC_ASSETS[request_path]

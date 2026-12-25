@@ -14,6 +14,7 @@ from src.literature_review.models import (
     utc_now_iso,
 )
 from src.literature_review.providers.base import SearchProvider
+from src.literature_review.profiles import ReviewProfile
 from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStore
 
 
@@ -37,10 +38,12 @@ class DiscoveryService:
         providers: Mapping[str, SearchProvider],
         *,
         query_texts: Iterable[str] = (),
+        review_profile: ReviewProfile | None = None,
     ) -> None:
         self.planner = planner
         self.providers = dict(providers)
         self.query_texts = tuple(query_texts)
+        self.review_profile = review_profile
 
     def run(
         self,
@@ -164,7 +167,7 @@ class DiscoveryService:
             result = screen_candidate(
                 candidate,
                 topic=run.topic,
-                coverage_gap_terms=(
+                coverage_gap_terms=self.review_profile.keywords if self.review_profile else (
                     "mechanism",
                     "evaluation",
                     "reliability",

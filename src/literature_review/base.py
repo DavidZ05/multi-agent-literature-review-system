@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.literature_review.config import AgentRuntimeConfig
+from src.literature_review.profiles import ReviewProfile
 
 __all__ = ["AgentBackendError", "RuntimeAwareAgent"]
 
@@ -15,6 +16,7 @@ class RuntimeAwareAgent:
     """Common base for agents that may later swap deterministic logic for API calls."""
 
     supports_api = True
+    review_profile: ReviewProfile | None = None
 
     def __init__(
         self,
@@ -51,6 +53,8 @@ class RuntimeAwareAgent:
             raise AgentBackendError(
                 f"{self.agent_id} requires an API client for API execution"
             )
+        if self.review_profile is not None:
+            user_payload = {**user_payload, "review_profile": self.review_profile.to_dict()}
         return self.api_client.complete_json(
             settings,
             system_prompt=system_prompt,

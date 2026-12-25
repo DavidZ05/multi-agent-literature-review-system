@@ -14,6 +14,7 @@ from src.literature_review.discovery import (
     QueryPlanner,
 )
 from src.literature_review.models import ResearchRun, RunStatus, WorkflowStage, utc_now_iso
+from src.literature_review.profiles import ReviewProfile
 from src.literature_review.plugins import (
     AgentFactory,
     ProviderContext,
@@ -30,6 +31,7 @@ from src.literature_review.storage import (
     SQLiteResponseCache,
     SQLiteWorkflowStore,
 )
+from src.literature_review.workflow.engine import verify_approved_plan
 from src.literature_review.workflow import (
     ApprovalGateHandler,
     ClaimVerificationHandler,
@@ -53,11 +55,16 @@ def build_engine(
     providers: tuple[str, ...] = ("arxiv", "semantic_scholar"),
     max_results: int = 10,
     query_texts: tuple[str, ...] = (),
+    review_profile: ReviewProfile | None = None,
     api_client: Any | None = None,
     provider_registry: ProviderRegistry | None = None,
     agent_factory: AgentFactory | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> PersistentWorkflowEngine:
+    if review_profile and discovery_enabled:
+        if query_texts and query_texts != review_profile.queries:
+            raise ValueError("discovery queries must match the approved research plan")
+        query_texts = review_profile.queries
     environment = os.environ if environment is None else environment
     provider_registry = provider_registry or build_provider_registry()
     agent_factory = agent_factory or build_agent_factory()
@@ -79,6 +86,9 @@ def build_engine(
         WorkflowStage.DRAFTING: drafting_handler,
     }
     workflow_config = runtime_config.public_dict()
+    if review_profile is not None:
+        workflow_config["research_plan"] = review_profile.to_dict()
+        workflow_config["plan_sha256"] = review_profile.fingerprint
     selected_provider_plugins = [
         option
         for option in provider_registry.options()
@@ -111,6 +121,7 @@ def build_engine(
                         QueryPlanner(max_results=max_results),
                         provider_instances,
                         query_texts=query_texts,
+                        review_profile=review_profile,
                     )
                 ),
                 WorkflowStage.SCREENING: ScreeningHandler(),
@@ -140,6 +151,23 @@ def build_engine(
         handlers,
         runtime_config=workflow_config,
     )
+
+
+def load_resume_profile(
+    artifact_store: LocalArtifactStore, run_id: str,
+) -> ReviewProfile | None:
+    if not artifact_store.exists(run_id, "inputs/research_request.json"):
+        return None
+    request = artifact_store.read_json(run_id, "inputs/research_request.json")
+    if not isinstance(request, dict) or not isinstance(request.get("runtime_config", {}), dict):
+        raise ValueError("invalid saved research request")
+    config = request.get("runtime_config", {})
+    if "research_plan" not in config and "plan_sha256" not in config:
+        return None
+    profile = ReviewProfile.from_dict(config.get("research_plan"))
+    if profile.topic != request.get("topic") or profile.fingerprint != config.get("plan_sha256"):
+        raise ValueError("saved research plan does not match the approved request")
+    return profile
 
 
 def load_resume_settings(
@@ -263,6 +291,12 @@ def retry_discovery(
     if not allowed:
         raise ValueError("discovery can only be retried from its review or retry gate")
 
+    artifact_store = LocalArtifactStore(artifact_root)
+    profile = load_resume_profile(artifact_store, run_id)
+    verify_approved_plan(store, artifact_store, previous, profile)
+    if profile and not normalized_queries:
+        normalized_queries = profile.queries
+
     active = replace(
         previous,
         status=RunStatus.ACTIVE,
@@ -299,8 +333,8 @@ def retry_discovery(
         QueryPlanner(max_results=max_results),
         instances,
         query_texts=normalized_queries,
+        review_profile=profile,
     )
-    artifact_store = LocalArtifactStore(artifact_root)
     try:
         outcome = service.run(
             active,
@@ -373,6 +407,7 @@ def retry_discovery(
 __all__ = [
     "build_engine",
     "load_resume_query_texts",
+    "load_resume_profile",
     "load_resume_full_text",
     "load_resume_settings",
     "retry_discovery",

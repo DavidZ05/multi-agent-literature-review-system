@@ -12,8 +12,8 @@ Security fixes are accepted for the latest public version.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.8.2   | Yes       |
-| <= 0.8.1 | No       |
+| 0.9.0   | Yes       |
+| <= 0.8.2 | No       |
 
 ## Intended Deployment
 
@@ -98,6 +98,9 @@ and generated queries to the selected literature providers.
 - SQLite state, artifacts, source PDFs, and exports inherit local filesystem
   permissions and are not encrypted by this project. Protect the user account
   and storage volume appropriately.
+- Keep credentials and private notes out of research plans. The equivalent
+  CLI can include the plan inline. Enabled model roles can receive its contents.
+  Review the saved plan and agent checkpoints before sharing an audit ZIP.
 - Audit ZIP files may contain source PDFs, extracted passages, prompts, local
   paths, and review history. Use `--no-pdfs` when source documents should not be
   redistributed, and inspect an export before sharing it.

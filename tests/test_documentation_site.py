@@ -21,6 +21,8 @@ class DocumentationSiteTests(unittest.TestCase):
         for page in (
             "index.md",
             "getting-started.md",
+            "research-plans.md",
+            "releases/v0.9.0.md",
             "workflow.md",
             "reliability.md",
             "configuration.md",
@@ -58,6 +60,14 @@ class DocumentationSiteTests(unittest.TestCase):
             for pattern in forbidden:
                 self.assertIsNone(pattern.search(content), f"{pattern.pattern} in {path}")
 
+    def test_review_diagrams_show_each_synthesizer_input(self) -> None:
+        for path in (SITE_ROOT / "workflow.md", ROOT / "docs/workflow_design.md"):
+            diagram = path.read_text(encoding="utf-8")
+            target = re.search(r"(\w+)\[Review Synthesizer\]", diagram).group(1)
+            for reviewer in ("Citation Auditor", "Domain Expert", "Structure Mentor"):
+                source = re.search(rf"(\w+)\[{reviewer}\]", diagram).group(1)
+                self.assertRegex(diagram, rf"\b{source} -->\|[^|]+\| {target}\b")
+
     def test_homepage_uses_a_real_workbench_capture(self) -> None:
         image = SITE_ROOT / "assets" / "images" / "workbench-overview.png"
 
@@ -65,7 +75,7 @@ class DocumentationSiteTests(unittest.TestCase):
         self.assertGreater(image.stat().st_size, 50_000)
 
     def test_release_version_is_consistent(self) -> None:
-        expected = "0.8.2"
+        expected = "0.9.0"
         sources = {
             "pyproject.toml": ROOT / "pyproject.toml",
             "package.json": ROOT / "package.json",
@@ -74,7 +84,7 @@ class DocumentationSiteTests(unittest.TestCase):
 
         for label, path in sources.items():
             self.assertIn(expected, path.read_text(encoding="utf-8"), label)
-        self.assertIn("## 0.8.2", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn("## 0.9.0", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from src.literature_review.corpus import (
     citation_label,
     first_author_last_name,
 )
+from src.literature_review.search import topic_terms
 
 __all__ = ["PolishAgent", "WriterAgent"]
 
@@ -30,6 +31,8 @@ class WriterAgent(RuntimeAwareAgent):
         self._fallback_papers = all_papers
         if self.backend_note() == "api":
             return self._run_api(search_report, all_papers, review_feedback)
+        if self.review_profile is not None and self.review_profile.profile != "memory":
+            return self._profile_draft(grouped, review_feedback)
 
         mechanism_papers = grouped.get("memory mechanism", [])
         evaluation_papers = grouped.get("memory evaluation", [])
@@ -402,6 +405,114 @@ class WriterAgent(RuntimeAwareAgent):
         draft = "\n".join(sections) + "\n"
         return self._apply_evidence_feedback(draft, review_feedback)
 
+    def _profile_draft(
+        self,
+        grouped: dict[str, list[dict[str, Any]]],
+        feedback: dict[str, Any] | None,
+    ) -> str:
+        profile = self.review_profile
+        assert profile is not None
+        grouped = {name: grouped[name] for name in sorted(grouped) if grouped[name]}
+        papers = [paper for group in grouped.values() for paper in group]
+        headings = profile.sections[1:-1]
+        sections: dict[str, list[str]] = {heading: [] for heading in headings}
+
+        def place(pattern: str, fallback: str) -> str:
+            return next((h for h in headings if re.search(pattern, h, re.I)), fallback)
+
+        intro = place(r"\b(introduction|background|scope|questions?)\b", headings[0])
+        methods = place(r"\b(method\w*|selection|protocol)\b", intro)
+        evidence = place(r"\b(taxonomy|evidence|themes?|results?|findings)\b", headings[0])
+        comparison = place(r"\b(compar\w*|synthesis|discussion)\b", headings[-1])
+        limits = place(r"\b(limit\w*|gaps?|caveats?)\b", headings[-1])
+        future = place(r"\b(future|outlook|directions?|conclusion\w*)\b", headings[-1])
+
+        if papers:
+            examples = [group[0] for group in grouped.values()]
+            abstract = (
+                "This review maps the scope of the approved literature. "
+                + _source_overview(examples[:3])
+                + " The synthesis concerns what the studies examine, not a ranking of outcomes."
+            )
+        else:
+            abstract = "No approved sources were supplied. The research questions remain open."
+
+        unresolved = []
+        for question in profile.questions:
+            sections[intro].append(f"**Research question:** {question}")
+            matches = [p for p in papers if _relevance(question, p)]
+            if not matches:
+                unresolved.append(question)
+            elif len(matches) < len(papers):
+                sections[intro].append(_source_overview(matches[:3]))
+        sections[methods].append(
+            "This narrative review groups the approved records by category and compares "
+            "their contribution notes. The following criteria define the intended scope, "
+            "not a record of an exhaustive search."
+        )
+        sections[methods].extend(f"**Include:** {item}" for item in profile.inclusion_criteria)
+        sections[methods].extend(f"**Exclude:** {item}" for item in profile.exclusion_criteria)
+        sections[methods].extend(f"**Review criterion:** {item}" for item in profile.rubric)
+
+        # Prefer a topical heading over the catch-all evidence section when available.
+        topical = [
+            h for h in headings
+            if not re.search(
+                r"\b(introduction|methodology|comparative analysis|limitations|future directions)\b",
+                h, re.I,
+            )
+        ]
+        for paper in papers:
+            destination = max(topical, key=lambda h: _relevance(h, paper), default=evidence)
+            if not _relevance(destination, paper):
+                destination = evidence
+            sections[destination].append(_contribution(paper))
+        sections[comparison].extend(_comparisons(grouped))
+        if len(papers) > 1:
+            sections[comparison].append(
+                "These contrasts describe the scope of the records. A shared topic "
+                "does not establish that the studies measure the same outcome."
+            )
+        sections[limits].append(
+            "The contribution notes alone cannot establish comparative effectiveness. "
+            "Differences in study settings and outcome definitions need checking in "
+            "the original sources before any ranking or pooled estimate."
+        )
+        if unresolved:
+            sections[limits].append(
+                "No matching terms appear in the source descriptions for the following "
+                "questions. This gap in the metadata does not imply a gap in the literature."
+            )
+            sections[limits].extend(f"**Research question:** {q}" for q in unresolved)
+        sections[future].append(
+            "A follow-up review should check each question against the original methods "
+            "and results, recording comparable outcomes and unresolved discrepancies."
+        )
+        plan = (feedback or {}).get("revision_plan", feedback or {})
+        if plan.get("must_fix"):
+            # Give a reviewer a source-by-source cross-check, never quote a request as evidence.
+            requests = " ".join(str(item) for item in plan["must_fix"])
+            matches = [p for p in papers if _relevance(requests, p)]
+            for paper in matches or papers:
+                if paper.get("tags"):
+                    tags = ", ".join(paper["tags"])
+                    sections[comparison].append(
+                        f"Tags for *{paper['title']}*: {tags} [{paper['citation_key']}]."
+                    )
+
+        blocks = [f"# {profile.topic}", "## Abstract", abstract]
+        for heading, paragraphs in sections.items():
+            if not paragraphs:
+                matches = [p for p in papers if _relevance(heading, p)]
+                if matches:
+                    paragraphs.append(_source_overview(matches))
+                else:
+                    paragraphs.append("No direct match in the supplied records; this question remains open.")
+            blocks.extend([f"## {heading}", *paragraphs])
+        body = _revise_body("\n\n".join(blocks), feedback)
+        references = self._references(papers) or ["No approved sources."]
+        return body + "\n\n## References\n" + "\n".join(references) + "\n"
+
     @staticmethod
     def _apply_evidence_feedback(
         draft: str,
@@ -450,8 +561,14 @@ class WriterAgent(RuntimeAwareAgent):
         review_feedback: dict[str, Any] | None,
     ) -> str:
         citation_allowlist = [paper["citation_key"] for paper in all_papers]
+        prompt = load_prompt("writer")
+        if self.review_profile is None or self.review_profile.profile == "memory":
+            prompt += (
+                '\n- Include the headings "## Abstract", "## 7. Implications for Multi-Agent '
+                'Literature Review Systems" and "## References".'
+            )
         response = self.call_api(
-            load_prompt("writer"),
+            prompt,
             {
                 "search_report": search_report,
                 "review_feedback": review_feedback,
@@ -530,6 +647,88 @@ class WriterAgent(RuntimeAwareAgent):
         return f"{', '.join(authors[:-1])}, & {authors[-1]}"
 
 
+def _relevance(text: str, paper: dict[str, Any]) -> int:
+    metadata = " ".join([
+        paper["title"], paper["category"], paper["contribution"], *paper.get("tags", []),
+    ])
+    return len(topic_terms(text) & topic_terms(metadata))
+
+
+def _source_overview(papers: list[dict[str, Any]]) -> str:
+    return "Examples: " + "; ".join(
+        f"{p['category']} in *{p['title']}* [{p['citation_key']}]" for p in papers
+    ) + "."
+
+
+def _attributed_note(paper: dict[str, Any]) -> str:
+    # Keep each sentence of a multi-sentence contribution attached to its key.
+    note = " ".join(paper["contribution"].split())
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9*])|(?<=;)\s+|(?<=,)\s+(?=whereas\s)", note)
+    return " ".join(
+        f"{sentence.rstrip('.,;')} [{paper['citation_key']}]." for sentence in sentences if sentence
+    )
+
+
+def _contribution(paper: dict[str, Any]) -> str:
+    attributed = _attributed_note(paper)
+    if not attributed:
+        return _source_overview([paper])
+    return f"**{paper['category']}** in *{paper['title']}*: {attributed}"
+
+
+def _comparisons(grouped: dict[str, list[dict[str, Any]]]) -> list[str]:
+    representatives = [group[0] for group in grouped.values()]
+    if len(representatives) == 1:
+        representatives = next(iter(grouped.values()))
+    if len(representatives) < 2:
+        return ["A cross-study comparison requires additional sources."]
+    paragraphs = []
+    for left, right in zip(representatives, representatives[1:]):
+        left_tags, right_tags = set(left.get("tags", [])), set(right.get("tags", []))
+        shared = sorted(left_tags & right_tags)
+        focus = f"On **{', '.join(shared)}**, " if shared else ""
+        left_focus = ", ".join(sorted(left_tags - right_tags)) or left["category"]
+        right_focus = ", ".join(sorted(right_tags - left_tags)) or right["category"]
+        if left_focus == right_focus:
+            if left["contribution"].strip() == right["contribution"].strip():
+                paragraphs.append(
+                    _source_overview([left, right])
+                    + " The contribution notes match verbatim, so they cannot distinguish "
+                    "the approaches or establish independent corroboration."
+                )
+            else:
+                paragraphs.append(
+                    "Compare the contributions within this category. "
+                    f"For *{left['title']}*: {_attributed_note(left)} "
+                    f"For *{right['title']}*: {_attributed_note(right)}"
+                )
+            continue
+        paragraphs.append(
+            f"{focus}*{left['title']}* [{left['citation_key']}] concerns {left_focus}, "
+            f"whereas *{right['title']}* [{right['citation_key']}] concerns {right_focus}."
+        )
+    return paragraphs
+
+
+def _revise_body(body: str, feedback: dict[str, Any] | None) -> str:
+    if not feedback:
+        return body
+    # Withdraw the entire affected passage rather than leave a dangling attribution.
+    disputed = []
+    for field in ("issues", "unsupported_claims", "missing_citations"):
+        for issue in feedback.get(field, []):
+            if isinstance(issue, dict):
+                claim = issue.get("claim") or issue.get("sentence")
+                if isinstance(claim, str) and claim.strip():
+                    disputed.append(claim.strip())
+    return "\n".join(
+        "Evidence withheld pending source verification."
+        if not line.startswith("#") and any(claim in line for claim in disputed)
+        else line
+        for line in body.splitlines()
+    )
+
+
 class PolishAgent(RuntimeAwareAgent):
     """Applies final mechanical cleanup without adding new claims."""
 
@@ -537,7 +736,8 @@ class PolishAgent(RuntimeAwareAgent):
         if self.backend_note() == "api":
             return self._run_api(markdown)
         markdown = re.sub(r"\n{3,}", "\n\n", markdown)
-        markdown = markdown.replace("  ", " ")
+        if self.review_profile is None or self.review_profile.profile == "memory":
+            markdown = markdown.replace("  ", " ")
         return markdown.strip() + "\n"
 
     def _run_api(self, markdown: str) -> str:

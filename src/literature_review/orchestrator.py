@@ -3,11 +3,15 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from src.literature_review.config import AgentRuntimeConfig
 from src.literature_review.corpus import load_papers
 from src.literature_review.plugins import AgentFactory, build_agent_factory
+from src.literature_review.profiles import ReviewProfile
+
+if TYPE_CHECKING:
+    from src.literature_review.workflow.agent_checkpoints import AgentCheckpoints
 
 
 class Orchestrator:
@@ -24,6 +28,10 @@ class Orchestrator:
         initial_review_feedback: dict[str, Any] | None = None,
         event_callback: Callable[[str, dict[str, Any]], None] | None = None,
         defer_evaluation: bool = False,
+        *,
+        review_profile: ReviewProfile | None = None,
+        checkpoint_dir: Path | None = None,
+        checkpoint_context: dict[str, Any] | None = None,
     ) -> None:
         self.corpus_path = corpus_path
         self.output_dir = output_dir
@@ -34,26 +42,46 @@ class Orchestrator:
         self.initial_review_feedback = initial_review_feedback
         self.event_callback = event_callback
         self.defer_evaluation = defer_evaluation
-        create = self.agent_factory.create
-        self.search_agent = create("search", self.runtime_config, api_client)
-        self.writer_agent = create("writer", self.runtime_config, api_client)
-        self.reviewer_agent = create("reviewer", self.runtime_config, api_client)
-        self.domain_expert_agent = create(
-            "domain_expert", self.runtime_config, api_client
-        )
-        self.structure_mentor_agent = create(
-            "structure_mentor", self.runtime_config, api_client
-        )
-        self.review_synthesizer_agent = create(
-            "review_synthesizer", self.runtime_config, api_client
-        )
-        self.polish_agent = create("polish", self.runtime_config, api_client)
-        self.final_verification_reviewer = create(
-            "final_verification", self.runtime_config, api_client
-        )
-        self.evaluation_reflection_agent = create(
-            "evaluation_reflection", self.runtime_config, api_client
-        )
+        self.review_profile = review_profile
+        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_context = checkpoint_context
+        self._agent_types: dict[str, str] = {}
+
+        def create(role: str) -> Any:
+            agent = self.agent_factory.create(role, self.runtime_config, api_client)
+            if review_profile is not None:
+                agent.review_profile = review_profile
+            cls = type(agent)
+            self._agent_types[role] = f"{cls.__module__}.{cls.__qualname__}"
+            return agent
+
+        self.search_agent = create("search")
+        self.writer_agent = create("writer")
+        self.reviewer_agent = create("reviewer")
+        self.domain_expert_agent = create("domain_expert")
+        self.structure_mentor_agent = create("structure_mentor")
+        self.review_synthesizer_agent = create("review_synthesizer")
+        self.polish_agent = create("polish")
+        self.final_verification_reviewer = create("final_verification")
+        self.evaluation_reflection_agent = create("evaluation_reflection")
+
+    def _checkpoints(self, max_revision_loops: int) -> AgentCheckpoints:
+        # workflow.__init__ also imports the drafting handler and Orchestrator.
+        from src.literature_review.workflow.agent_checkpoints import AgentCheckpoints
+
+        context = {}
+        if self.checkpoint_dir is not None:
+            context = {
+                "run_id": self.run_id,
+                "workflow": self.checkpoint_context,
+                "runtime": self.runtime_config.public_dict(),
+                "plugins": self.agent_factory.manifest(),
+                "agent_types": self._agent_types,
+                "profile": self.review_profile.fingerprint if self.review_profile else None,
+                "max_revision_loops": max_revision_loops,
+                "defer_evaluation": self.defer_evaluation,
+            }
+        return AgentCheckpoints(self.checkpoint_dir, context, self._emit)
 
     def run(self, max_revision_loops: int = 2) -> dict[str, Any]:
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -66,7 +94,9 @@ class Orchestrator:
         self._write_json(
             self.output_dir / "runtime_config.json", self.runtime_config.public_dict()
         )
-        search_report = self.search_agent.run(papers)
+        checkpoints = self._checkpoints(max_revision_loops)
+        call = checkpoints.call
+        search_report = call("search", 1, self.search_agent.run, papers)
         self._write_json(intermediate_dir / "search_report.json", search_report)
         self._write_json(self.output_dir / "search_report.json", search_report)
         self._emit("search", {"records_included": search_report["records_included"]})
@@ -75,26 +105,51 @@ class Orchestrator:
         review_report: dict[str, Any] = {}
         revision_log = []
         review_feedback: dict[str, Any] | None = self.initial_review_feedback
+        # Panel revisions do not resolve the earlier PDF review.
+        evidence_feedback = {}
+        if review_feedback and review_feedback.get("issues"):
+            evidence_feedback = {
+                key: review_feedback[key] for key in ("issues", "instruction")
+                if key in review_feedback
+            }
         previous_draft: str | None = None
-        for attempt in range(max_revision_loops + 1):
-            draft = self._run_writer(search_report, review_feedback)
-            (intermediate_dir / f"writer_draft_v{attempt + 1}.md").write_text(
+        for iteration in range(1, max_revision_loops + 2):
+            draft = call(
+                "writer", iteration, self._run_writer, search_report, review_feedback
+            )
+            (intermediate_dir / f"writer_draft_v{iteration}.md").write_text(
                 draft,
                 encoding="utf-8",
             )
-            iteration_dir = intermediate_dir / "iterations" / f"iteration_{attempt + 1:03d}"
+            iteration_dir = intermediate_dir / "iterations" / f"iteration_{iteration:03d}"
             iteration_dir.mkdir(parents=True, exist_ok=True)
             (iteration_dir / "writer_draft.md").write_text(draft, encoding="utf-8")
-            self._emit("writer", {"iteration": attempt + 1})
+            self._emit("writer", {"iteration": iteration})
 
-            citation_audit = self.reviewer_agent.review(draft, papers)
-            domain_review = self.domain_expert_agent.review(
-                draft, papers, search_report
+            citation_audit = call(
+                "reviewer", iteration, self.reviewer_agent.review, draft, papers
             )
-            structure_review = self.structure_mentor_agent.review(draft)
-            revision_plan = self.review_synthesizer_agent.synthesize(
-                [citation_audit, domain_review, structure_review]
+            self._write_json(iteration_dir / "citation_audit.json", citation_audit)
+            domain_review = call(
+                "domain_expert",
+                iteration,
+                self.domain_expert_agent.review,
+                draft,
+                papers,
+                search_report,
             )
+            self._write_json(iteration_dir / "domain_review.json", domain_review)
+            structure_review = call(
+                "structure_mentor", iteration, self.structure_mentor_agent.review, draft
+            )
+            self._write_json(iteration_dir / "structure_review.json", structure_review)
+            revision_plan = call(
+                "review_synthesizer",
+                iteration,
+                self._synthesize,
+                [citation_audit, domain_review, structure_review],
+            )
+            self._write_json(iteration_dir / "revision_plan.json", revision_plan)
 
             self._write_json(intermediate_dir / "citation_audit.json", citation_audit)
             self._write_json(intermediate_dir / "domain_review.json", domain_review)
@@ -102,13 +157,9 @@ class Orchestrator:
                 intermediate_dir / "structure_review.json", structure_review
             )
             self._write_json(intermediate_dir / "revision_plan.json", revision_plan)
-            self._write_json(iteration_dir / "citation_audit.json", citation_audit)
-            self._write_json(iteration_dir / "domain_review.json", domain_review)
-            self._write_json(iteration_dir / "structure_review.json", structure_review)
-            self._write_json(iteration_dir / "revision_plan.json", revision_plan)
             self._emit(
                 "expert_review_panel",
-                {"iteration": attempt + 1, "status": revision_plan["status"]},
+                {"iteration": iteration, "status": revision_plan["status"]},
             )
 
             review_report = {
@@ -127,7 +178,7 @@ class Orchestrator:
             }
             revision_log.append(
                 {
-                    "iteration": attempt + 1,
+                    "iteration": iteration,
                     "status": review_report["status"],
                     "unknown_citations": review_report["unknown_citations"],
                     "missing_citation_count": len(
@@ -139,16 +190,16 @@ class Orchestrator:
                 }
             )
             if review_report["status"] == "accepted":
-                self._emit("review_accepted", {"iteration": attempt + 1})
+                self._emit("review_accepted", {"iteration": iteration})
                 break
             if previous_draft is not None and draft == previous_draft:
                 review_report["revision_stalled"] = True
                 revision_log[-1]["revision_stalled"] = True
-                self._emit("revision_stalled", {"iteration": attempt + 1})
+                self._emit("revision_stalled", {"iteration": iteration})
                 break
             previous_draft = draft
-            review_feedback = review_report
-            self._emit("revision_requested", {"iteration": attempt + 1})
+            review_feedback = {**review_report, **evidence_feedback}
+            self._emit("revision_requested", {"iteration": iteration})
 
         (intermediate_dir / "writer_draft.md").write_text(draft, encoding="utf-8")
         self._write_json(self.output_dir / "review_report.json", review_report)
@@ -163,21 +214,25 @@ class Orchestrator:
         )
 
         if review_report["status"] == "accepted":
-            final = self.polish_agent.run(draft)
+            final = call("polish", writer_iteration_count, self.polish_agent.run, draft)
             self._emit("polish", {})
         else:
             final = draft
 
-        polish_verification = self.final_verification_reviewer.review(
-            draft, final, papers
-        )
-        if polish_verification["status"] != "accepted":
-            final = draft
-            final_verification = self.final_verification_reviewer.review(
+        def verify(markdown: str) -> dict[str, Any]:
+            return call(
+                "final_verification",
+                writer_iteration_count,
+                self.final_verification_reviewer.review,
                 draft,
-                final,
+                markdown,
                 papers,
             )
+
+        polish_verification = verify(final)
+        if polish_verification["status"] != "accepted":
+            final = draft
+            final_verification = verify(final)
             final_verification["final_action"] = (
                 "polish_output_rejected; accepted draft retained"
             )
@@ -185,6 +240,11 @@ class Orchestrator:
         else:
             final_verification = polish_verification
             final_verification["final_action"] = "polish_output_accepted"
+        status = final_verification["status"]
+        if status == "accepted":
+            status = review_report["status"]
+        if status != "accepted":
+            checkpoints.invalidate_rejected_chain()
         self._emit(
             "final_verification",
             {
@@ -197,7 +257,10 @@ class Orchestrator:
             self.output_dir / "final_verification.json", final_verification
         )
         if not self.defer_evaluation:
-            evaluation_report = self.evaluation_reflection_agent.evaluate(
+            evaluation_report = call(
+                "evaluation_reflection",
+                writer_iteration_count,
+                self.evaluation_reflection_agent.evaluate,
                 search_report,
                 review_report,
                 final_verification,
@@ -215,9 +278,7 @@ class Orchestrator:
         (self.output_dir / "survey.md").write_text(final, encoding="utf-8")
 
         result = {
-            "status": review_report["status"]
-            if final_verification["status"] == "accepted"
-            else final_verification["status"],
+            "status": status,
             "survey": str(self.output_dir / "survey.md"),
             "review_report": str(self.output_dir / "review_report.json"),
             "final_verification": str(self.output_dir / "final_verification.json"),
@@ -236,6 +297,29 @@ class Orchestrator:
     def _emit(self, stage: str, payload: dict[str, Any]) -> None:
         if self.event_callback is not None:
             self.event_callback(stage, payload)
+
+    def _synthesize(self, reviews: list[dict[str, Any]]) -> dict[str, Any]:
+        # Capture mandatory findings before handing the panel to the plugin.
+        blockers = []
+        required = []
+        roles = ("reviewer", "domain_expert", "structure_mentor")
+        for role, review in zip(roles, reviews, strict=True):
+            if review.get("status") == "revise":
+                name = review.get("agent") or role
+                blockers.append(name)
+                required.extend(
+                    f"{name}: {item}" for item in review.get("recommendations", [])
+                )
+
+        plan = self.review_synthesizer_agent.synthesize(reviews)
+        if not blockers:
+            return plan
+        return {
+            **plan,
+            "status": "revise",
+            "blocking_agents": list(dict.fromkeys([*blockers, *plan.get("blocking_agents", [])])),
+            "must_fix": list(dict.fromkeys([*required, *plan.get("must_fix", [])])),
+        }
 
     def _run_writer(
         self,

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import CancelledError, Executor, Future, ThreadPoolExecutor
 import inspect
 from dataclasses import dataclass, replace
+import json
 import logging
 from pathlib import Path
 import re
@@ -21,16 +22,18 @@ from src.literature_review.activity import (
 )
 from src.literature_review.job_state import ACTIVE_JOB_STATUSES, WorkflowJob
 from src.literature_review.models import (
-    CandidateStatus,
     ResearchRun,
     RunStatus,
     WorkflowStage,
     utc_now_iso,
 )
+from src.literature_review.planning import resolve_plan_corpus
 from src.literature_review.plugins import build_provider_registry
+from src.literature_review.profiles import ReviewProfile
 from src.literature_review.runtime import (
     build_engine,
     load_resume_full_text,
+    load_resume_profile,
     load_resume_query_texts,
     load_resume_settings,
     retry_discovery,
@@ -40,7 +43,10 @@ from src.literature_review.storage import (
     RunNotFoundError,
     SQLiteWorkflowStore,
 )
-from src.literature_review.workbench.service import PendingCandidatesError
+from src.literature_review.workbench.discovery_service import (
+    PendingCandidatesError,
+    require_discovery_ready,
+)
 
 
 _COMMAND_PREFIX = ("python3", "-m", "src.memory_review_pipeline")
@@ -78,17 +84,28 @@ ResumeSettingsLoader = Callable[
 ]
 ResumeQueryLoader = Callable[[LocalArtifactStore, str], tuple[str, ...]]
 ResumeFullTextLoader = Callable[[LocalArtifactStore, str], bool]
+ResumeProfileLoader = Callable[[LocalArtifactStore, str], ReviewProfile | None]
+
+
+def approved_plan(request: Mapping[str, object]) -> ReviewProfile | None:
+    if "research_plan" not in request and "plan_approved" not in request:
+        return None
+    value = request.get("research_plan")
+    if request.get("plan_approved") is not True or not isinstance(value, dict):
+        raise ValueError("research_plan requires explicit approval")
+    return ReviewProfile.from_dict(value)
 
 
 @dataclass(frozen=True)
 class StartRunRequest:
     topic: str
-    corpus_path: Path
+    corpus_path: Path | None
     discovery_enabled: bool = False
     full_text_enabled: bool = False
     providers: tuple[str, ...] = ("arxiv", "semantic_scholar")
     max_results: int = 10
     query_texts: tuple[str, ...] = ()
+    research_plan: ReviewProfile | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.topic, str):
@@ -97,9 +114,6 @@ class StartRunRequest:
         if not topic:
             raise ValueError("topic must be nonblank")
 
-        corpus_path = Path(self.corpus_path).expanduser().resolve()
-        if not corpus_path.is_file():
-            raise ValueError("corpus_path must be an existing file")
         if not isinstance(self.discovery_enabled, bool):
             raise TypeError("discovery_enabled must be a boolean")
         if not isinstance(self.full_text_enabled, bool):
@@ -116,7 +130,28 @@ class StartRunRequest:
             raise TypeError("max_results must be an integer")
         if not 1 <= self.max_results <= 50:
             raise ValueError("max_results must be between 1 and 50")
-        query_texts = self._normalize_queries(self.query_texts)
+        plan = self.research_plan
+        if plan is not None:
+            if not isinstance(plan, ReviewProfile) or topic != plan.topic:
+                raise ValueError("research_plan must match the run topic")
+            if not isinstance(self.query_texts, (list, tuple)):
+                raise TypeError("queries must be a list of strings")
+            if self.query_texts and tuple(self.query_texts) != plan.queries:
+                raise ValueError("queries must match the approved research plan")
+            query_texts = plan.queries if self.discovery_enabled else ()
+        else:
+            query_texts = self._normalize_queries(self.query_texts)
+
+        try:
+            corpus_path = self.corpus_path
+            if corpus_path is not None:
+                corpus_path = Path(corpus_path).expanduser().resolve()
+            if plan is not None:
+                corpus_path = resolve_plan_corpus(plan, corpus_path, self.discovery_enabled)
+        except (OSError, RuntimeError, AttributeError) as exc:
+            raise ValueError("invalid corpus_path or corpus data") from exc
+        if corpus_path is None or not corpus_path.is_file():
+            raise ValueError("corpus_path must be an existing file")
 
         object.__setattr__(self, "topic", topic)
         object.__setattr__(self, "corpus_path", corpus_path)
@@ -268,6 +303,7 @@ class WorkflowJobManager:
         resume_settings_loader: ResumeSettingsLoader = load_resume_settings,
         resume_query_loader: ResumeQueryLoader = load_resume_query_texts,
         resume_full_text_loader: ResumeFullTextLoader = load_resume_full_text,
+        resume_profile_loader: ResumeProfileLoader = load_resume_profile,
         executor: Executor | None = None,
         max_workers: int = 2,
         max_retained_jobs: int = 200,
@@ -283,6 +319,7 @@ class WorkflowJobManager:
         self._resume_settings_loader = resume_settings_loader
         self._resume_query_loader = resume_query_loader
         self._resume_full_text_loader = resume_full_text_loader
+        self._resume_profile_loader = resume_profile_loader
         options = (
             build_provider_registry().options()
             if provider_options is None
@@ -414,15 +451,8 @@ class WorkflowJobManager:
     def submit_start(self, request: StartRunRequest) -> dict[str, object]:
         if not isinstance(request, StartRunRequest):
             raise TypeError("request must be a StartRunRequest")
-        request = StartRunRequest(
-            topic=request.topic,
-            corpus_path=request.corpus_path,
-            discovery_enabled=request.discovery_enabled,
-            full_text_enabled=request.full_text_enabled,
-            providers=request.providers,
-            max_results=request.max_results,
-            query_texts=request.query_texts,
-        )
+        if request.corpus_path is None or not request.corpus_path.is_file():
+            raise ValueError("corpus_path must be an existing file")
         unknown = set(request.providers) - set(self.provider_names)
         if unknown:
             raise ValueError(f"unknown provider: {sorted(unknown)[0]}")
@@ -430,38 +460,27 @@ class WorkflowJobManager:
         try:
             command = self._start_command(request)
             prepared_run = ResearchRun.create(request.topic)
+            stored_request = {
+                "topic": request.topic,
+                "corpus_path": str(request.corpus_path),
+                "discovery_enabled": request.discovery_enabled,
+                "full_text_enabled": request.full_text_enabled,
+                "providers": list(request.providers),
+                "max_results": request.max_results,
+                "query_texts": list(request.query_texts),
+                "prepared_run_id": prepared_run.run_id,
+            }
+            if request.research_plan is not None:
+                stored_request["research_plan"] = request.research_plan.to_dict()
+                stored_request["plan_approved"] = True
             job = self._new_job(
                 "start",
                 command,
                 result={"reserved_run_id": prepared_run.run_id},
-                request={
-                    "topic": request.topic,
-                    "corpus_path": str(request.corpus_path),
-                    "discovery_enabled": request.discovery_enabled,
-                    "full_text_enabled": request.full_text_enabled,
-                    "providers": list(request.providers),
-                    "max_results": request.max_results,
-                    "query_texts": list(request.query_texts),
-                    "prepared_run_id": prepared_run.run_id,
-                },
+                request=stored_request,
                 reservation=reservation,
             )
-            self._schedule(
-                job,
-                lambda: _start_prepared_run(
-                    self._engine_builder(
-                        self.store,
-                        self.artifact_root,
-                        discovery_enabled=request.discovery_enabled,
-                        full_text_enabled=request.full_text_enabled,
-                        providers=request.providers,
-                        max_results=request.max_results,
-                        query_texts=request.query_texts,
-                    ),
-                    request,
-                    prepared_run,
-                ),
-            )
+            self._schedule(job, lambda: self._start(request, prepared_run))
         except BaseException:
             reservation.release()
             raise
@@ -528,14 +547,7 @@ class WorkflowJobManager:
         try:
             run = self.store.get_run(run_id)
             if run.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL:
-                pending_count = len(
-                    self.store.list_candidates(
-                        run_id,
-                        status=CandidateStatus.PENDING,
-                    )
-                )
-                if pending_count:
-                    raise PendingCandidatesError(run_id, pending_count)
+                require_discovery_ready(self.store, self.artifact_root, run_id)
             command = self._equivalent_command("resume", run_id)
             job = self._new_job(
                 "resume",
@@ -570,6 +582,22 @@ class WorkflowJobManager:
         finally:
             self._instance_guard.release()
 
+    def _start(self, request: StartRunRequest, prepared: ResearchRun) -> ResearchRun:
+        kwargs: dict[str, object] = {}
+        if request.research_plan is not None:
+            kwargs["review_profile"] = request.research_plan
+        engine = self._engine_builder(
+            self.store,
+            self.artifact_root,
+            discovery_enabled=request.discovery_enabled,
+            full_text_enabled=request.full_text_enabled,
+            providers=request.providers,
+            max_results=request.max_results,
+            query_texts=request.query_texts,
+            **kwargs,
+        )
+        return _start_prepared_run(engine, request, prepared)
+
     def _resume(self, run_id: str) -> ResearchRun:
         artifact_store = LocalArtifactStore(self.artifact_root)
         enabled, providers, max_results = self._resume_settings_loader(
@@ -578,6 +606,7 @@ class WorkflowJobManager:
         )
         query_texts = self._resume_query_loader(artifact_store, run_id)
         full_text_enabled = self._resume_full_text_loader(artifact_store, run_id)
+        profile = self._resume_profile_loader(artifact_store, run_id)
         kwargs: dict[str, object] = {
             "discovery_enabled": enabled,
             "providers": providers,
@@ -585,6 +614,8 @@ class WorkflowJobManager:
         }
         if full_text_enabled:
             kwargs["full_text_enabled"] = True
+        if profile is not None:
+            kwargs["review_profile"] = profile
         if query_texts:
             kwargs["query_texts"] = query_texts
         engine = self._engine_builder(self.store, self.artifact_root, **kwargs)
@@ -801,6 +832,7 @@ class WorkflowJobManager:
                 providers=request["providers"],
                 max_results=request["max_results"],
                 query_texts=request.get("query_texts", ()),
+                research_plan=approved_plan(request),
             )
             prepared_run_id = str(request["prepared_run_id"])
             try:
@@ -811,19 +843,7 @@ class WorkflowJobManager:
                 prepared = replace(prepared, run_id=prepared_run_id)
 
                 def operation() -> ResearchRun:
-                    return _start_prepared_run(
-                        self._engine_builder(
-                            self.store,
-                            self.artifact_root,
-                            discovery_enabled=start_request.discovery_enabled,
-                            full_text_enabled=start_request.full_text_enabled,
-                            providers=start_request.providers,
-                            max_results=start_request.max_results,
-                            query_texts=start_request.query_texts,
-                        ),
-                        start_request,
-                        prepared,
-                    )
+                    return self._start(start_request, prepared)
             else:
                 reservation = self._activity.reserve_resume(prepared_run_id)
                 job.run_id = prepared_run_id
@@ -910,12 +930,12 @@ class WorkflowJobManager:
 
     @staticmethod
     def _accepted_payload(job: _JobRecord) -> dict[str, object]:
-        reserved_run_id = (job.result or {}).get("reserved_run_id")
+        result = job.result or {}
         return {
             "job_id": job.job_id,
             "kind": job.kind,
             "status": "queued",
-            "run_id": job.run_id or reserved_run_id,
+            "run_id": job.run_id or result.get("run_id") or result.get("reserved_run_id"),
             "equivalent_command": job.equivalent_command,
         }
 
@@ -931,7 +951,11 @@ class WorkflowJobManager:
             arguments.append("--full-text")
         arguments.extend(f"--providers={provider}" for provider in request.providers)
         arguments.append(f"--max-results={request.max_results}")
-        arguments.extend(f"--query={query}" for query in request.query_texts)
+        if request.research_plan is None:
+            arguments.extend(f"--query={query}" for query in request.query_texts)
+        else:
+            plan_json = json.dumps(request.research_plan.to_dict(), separators=(",", ":"))
+            arguments.extend((f"--plan-json={plan_json}", "--approve-plan"))
         return self._equivalent_command(*arguments)
 
     def _retry_discovery_command(self, request: RetryDiscoveryRequest) -> str:
@@ -957,6 +981,7 @@ def _start_prepared_run(
     request: StartRunRequest,
     prepared_run: ResearchRun,
 ) -> ResearchRun:
+    assert request.corpus_path is not None
     try:
         signature = inspect.signature(engine.start)
     except (TypeError, ValueError):

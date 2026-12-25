@@ -1,0 +1,14 @@
+[
+  {
+    "citation_key": "fixture_heat",
+    "title": "Urban heat mitigation using reflective roofs",
+    "authors": ["A. Example"],
+    "year": 2025,
+    "venue": "Synthetic test fixture",
+    "url": "https://example.test/urban-heat",
+    "category": "Reflective roofs",
+    "contribution": "Compares roof surfaces under controlled conditions.",
+    "tags": ["urban heat", "reflective roofs"],
+    "evidence": "Synthetic metadata for local tests only."
+  }
+]

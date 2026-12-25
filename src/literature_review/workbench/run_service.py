@@ -5,6 +5,7 @@ from pathlib import Path
 
 from src.literature_review.activity import ActivityCoordinator
 from src.literature_review.models import ResearchRun, RunStatus
+from src.literature_review.runtime import load_resume_profile
 from src.literature_review.storage import (
     RunNotFoundError,
     RunStatusMismatchError,
@@ -25,6 +26,7 @@ from src.literature_review.workbench.presenters import (
     candidate_counts,
     serialize_candidate_counts,
 )
+from src.literature_review.workflow.engine import verify_approved_plan
 
 
 class RunNotDeletableError(RuntimeError):
@@ -64,6 +66,9 @@ class RunDeletionConflictError(RuntimeError):
 
 
 class RunWorkbenchService:
+    AGENT_EVENTS = frozenset({
+        "agent_started", "agent_completed", "agent_reused", "agent_failed",
+    })
     DELETABLE_STATUSES = frozenset(
         {
             RunStatus.CANCELLED,
@@ -118,11 +123,34 @@ class RunWorkbenchService:
             result.append(serialized)
         return result
 
-    def get_run_detail(self, run_id: str) -> dict[str, object]:
+    def get_run_detail(
+        self, run_id: str, *, include_empty_plan_details: bool = False
+    ) -> dict[str, object]:
         run = self.store.get_run(run_id)
         candidates = self.store.list_candidates(run_id)
         events = self.store.list_events(run_id)
         attempts = self.store.list_discovery_attempts(run_id)
+        try:
+            artifacts = self.runtime_diagnostics.artifacts
+            plan = load_resume_profile(artifacts, run_id)
+            if plan is not None:
+                verify_approved_plan(self.store, artifacts, run, plan)
+        except (OSError, TypeError, ValueError):
+            # A damaged request must not hide the event log or expose unverified data.
+            plan = None
+        timeline = [
+            {
+                "event_type": event.event_type,
+                "created_at": event.created_at,
+                "stage": event.stage.value if event.stage is not None else None,
+                "payload": dict(event.payload),
+            }
+            for event in events
+            if event.event_type in self.AGENT_EVENTS
+        ]
+        discovery = self.discovery_diagnostics.summarize(run, candidates, events, attempts)
+        if plan is not None and plan.profile != "memory":
+            discovery["suggested_queries"] = list(plan.queries)
         detail: dict[str, object] = {
             "run": run.to_dict(),
             "candidate_counts": candidate_counts(candidates),
@@ -130,13 +158,11 @@ class RunWorkbenchService:
             "discovery_attempts": [attempt.to_dict() for attempt in attempts],
             "candidates": [candidate.to_dict() for candidate in candidates],
             "runtime": self.runtime_diagnostics.summarize(run, events),
-            "discovery_summary": self.discovery_diagnostics.summarize(
-                run,
-                candidates,
-                events,
-                attempts,
-            ),
+            "discovery_summary": discovery,
         }
+        if include_empty_plan_details or plan is not None or timeline:
+            detail["research_plan"] = plan.to_dict() if plan is not None else None
+            detail["agent_timeline"] = timeline
         evidence = self.evidence_presenter.detail(run_id)
         outputs = self.output_presenter.detail(run_id)
         if evidence["enabled"]:

@@ -122,6 +122,31 @@ for (const [kind, submitPath, failedRefresh] of [
   });
 }
 
+test("real General plan reaches the three-report synthesis and survey preview", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#new-run-button").click();
+  await page.locator("#new-run-profile").selectOption("general");
+  await page.locator("#new-run-topic").fill("Urban heat mitigation");
+  await page.locator("#new-run-discover").uncheck();
+  await page.locator("#new-run-corpus").fill("tests/fixtures/urban_heat.json");
+  await page.locator("#preview-plan-button").click();
+  await page.locator("#plan-approved").check();
+  await page.locator("#start-run-button").click();
+  await expect(page.locator("#new-run-dialog")).not.toBeVisible();
+  await page.locator(".run-button", { hasText: "Urban heat mitigation" }).first().click();
+  await expect(page.locator("#run-status")).toHaveText("Completed", { timeout: 15000 });
+  await page.reload();
+  await page.locator("#agent-timeline summary").click();
+  const synthesis = page.locator('#timeline-events [data-event="agent_completed"]')
+    .filter({ hasText: "Review Synthesizer" });
+  for (const label of ["Citation audit", "Domain review", "Structure review"]) {
+    await expect(synthesis).toContainText(label);
+  }
+  await page.locator("#preview-run-button").click();
+  await expect(page.locator("#survey-preview")).toContainText("[fixture_heat]");
+  await expect(page.locator("#survey-preview")).not.toContainText("Agent Memory");
+});
+
 test("persists the bilingual interface preference", async ({ page }) => {
   await page.goto("/");
   await page.locator("#language-toggle").click();

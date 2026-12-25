@@ -16,7 +16,8 @@ from src.literature_review.models import (
     WorkflowStage,
     utc_now_iso,
 )
-from src.literature_review.storage import ArtifactRecord, LocalArtifactStore
+from src.literature_review.storage import LocalArtifactStore
+from src.literature_review.profiles import ReviewProfile
 from src.literature_review.workflow.checkpoints import fingerprint_inputs
 from src.literature_review.workflow.state import require_transition
 
@@ -27,6 +28,8 @@ class WorkflowStore(Protocol):
     def create_run(self, run: ResearchRun) -> None: ...
 
     def get_run(self, run_id: str) -> ResearchRun: ...
+
+    def list_events(self, run_id: str) -> list[WorkflowEvent]: ...
 
     def update_run(self, run: ResearchRun) -> None: ...
 
@@ -55,6 +58,29 @@ class WorkflowStore(Protocol):
     ) -> StageCheckpoint | None: ...
 
 
+def verify_approved_plan(
+    store: WorkflowStore,
+    artifacts: LocalArtifactStore,
+    run: ResearchRun,
+    profile: ReviewProfile | None,
+) -> None:
+    # Pin approval to the SQLite event: deleting a plan on disk must not
+    # silently downgrade a run to the legacy profile.
+    created = next((event.payload for event in store.list_events(run.run_id)
+                    if event.event_type == "run_created"), {})
+    expected = created.get("plan_sha256")
+    if expected is None and profile is None:
+        return
+    if profile is None or profile.fingerprint != expected or profile.topic != run.topic:
+        raise ValueError("resume requires the originally approved research plan")
+    if artifacts.hash_file(run.run_id, "inputs/research_request.json") != created.get("request_sha256"):
+        raise ValueError("approved research request has changed")
+    if run.current_stage not in {WorkflowStage.CREATED, WorkflowStage.PLANNING}:
+        saved = artifacts.read_json(run.run_id, "inputs/research_plan.json")
+        if ReviewProfile.from_dict(saved) != profile:
+            raise ValueError("approved research plan artifact has changed")
+
+
 @dataclass(frozen=True)
 class StageContext:
     run: ResearchRun
@@ -66,6 +92,12 @@ class StageContext:
 
     def is_cancelled(self) -> bool:
         return self._cancellation_check()
+
+    @property
+    def review_profile(self) -> ReviewProfile | None:
+        if "research_plan" not in self.runtime_config:
+            return None
+        return ReviewProfile.from_dict(self.runtime_config["research_plan"])
 
 
 @dataclass(frozen=True)
@@ -115,6 +147,10 @@ class PersistentWorkflowEngine:
         self.artifact_store = artifact_store
         self.handlers = MappingProxyType(dict(handlers))
         self.runtime_config = MappingProxyType(dict(runtime_config or {}))
+        self.review_profile = (
+            ReviewProfile.from_dict(self.runtime_config["research_plan"])
+            if "research_plan" in self.runtime_config else None
+        )
         self.activity = ActivityCoordinator.for_artifact_root(
             self.artifact_store.root
         )
@@ -140,27 +176,33 @@ class PersistentWorkflowEngine:
                 return self._start(run, resolved_corpus)
 
     def _start(self, run: ResearchRun, resolved_corpus: Path) -> ResearchRun:
-        self.workflow_store.create_run(run)
-        request = {
-            "topic": run.topic,
-            "corpus_path": str(resolved_corpus),
-            "runtime_config": dict(self.runtime_config),
-        }
-        record = self.artifact_store.write_json(
-            run.run_id,
-            "inputs/research_request.json",
-            request,
-        )
-        self.workflow_store.append_event(
-            run.run_id,
-            "run_created",
-            {
+        if self.review_profile is not None and self.review_profile.topic != run.topic:
+            raise ValueError("topic must match the approved research plan")
+
+        def prepare_request() -> dict[str, object]:
+            request = {
+                "topic": run.topic,
+                "corpus_path": str(resolved_corpus),
+                "runtime_config": dict(self.runtime_config),
+            }
+            record = self.artifact_store.write_json(
+                run.run_id, "inputs/research_request.json", request
+            )
+            return {
                 "topic": run.topic,
                 "request_artifact": record.relative_path,
                 "request_sha256": record.sha256,
-            },
-            WorkflowStage.CREATED,
-        )
+                **({"plan_sha256": self.review_profile.fingerprint} if self.review_profile else {}),
+            }
+
+        create_with_event = getattr(self.workflow_store, "create_run_with_event", None)
+        if self.review_profile is not None and callable(create_with_event):
+            create_with_event(run, prepare_request)
+        else:
+            self.workflow_store.create_run(run)
+            self.workflow_store.append_event(
+                run.run_id, "run_created", prepare_request(), WorkflowStage.CREATED
+            )
         return self._resume(run.run_id)
 
     def resume(self, run_id: str) -> ResearchRun:
@@ -171,6 +213,7 @@ class PersistentWorkflowEngine:
         run = self.workflow_store.get_run(run_id)
         if run.status in self._TERMINAL_STATUSES:
             return run
+        verify_approved_plan(self.workflow_store, self.artifact_store, run, self.review_profile)
         if run.status in {
             RunStatus.PAUSED,
             RunStatus.WAITING,
@@ -245,16 +288,14 @@ class PersistentWorkflowEngine:
                 require_transition(stage, result.next_stage)
                 if self._is_cancelled(run_id):
                     return self.workflow_store.get_run(run_id)
-                records = self._write_outputs(run_id, result.output_artifacts)
+                output_hashes = self._write_outputs(run_id, result.output_artifacts)
                 if self._is_cancelled(run_id):
                     return self.workflow_store.get_run(run_id)
                 checkpoint = StageCheckpoint(
                     run_id=run_id,
                     stage=stage,
                     input_fingerprint=input_fingerprint,
-                    output_artifact_hashes={
-                        record.relative_path: record.sha256 for record in records
-                    },
+                    output_artifact_hashes=output_hashes,
                     status="completed",
                     created_at=utc_now_iso(),
                     next_stage=result.next_stage,
@@ -315,7 +356,7 @@ class PersistentWorkflowEngine:
                 "stage_completed",
                 {
                     "next_stage": result.next_stage.value,
-                    "output_artifacts": [record.relative_path for record in records],
+                    "output_artifacts": list(output_hashes),
                 },
                 stage,
             )
@@ -545,17 +586,21 @@ class PersistentWorkflowEngine:
         self,
         run_id: str,
         outputs: Mapping[str, Any],
-    ) -> list[ArtifactRecord]:
-        records = []
+    ) -> dict[str, str]:
+        hashes = {}
         for relative_path, content in outputs.items():
+            # Planning may replay under different settings. Keep the creation pin intact.
+            if self.review_profile is not None and relative_path == "inputs/research_request.json":
+                hashes[relative_path] = self.artifact_store.hash_file(run_id, relative_path)
+                continue
             if isinstance(content, str):
                 record = self.artifact_store.write_text(run_id, relative_path, content)
             elif isinstance(content, bytes):
                 record = self.artifact_store.write_bytes(run_id, relative_path, content)
             else:
                 record = self.artifact_store.write_json(run_id, relative_path, content)
-            records.append(record)
-        return records
+            hashes[record.relative_path] = record.sha256
+        return hashes
 
     def _is_cancelled(self, run_id: str) -> bool:
         return self.workflow_store.get_run(run_id).status == RunStatus.CANCELLED

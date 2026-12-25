@@ -39,7 +39,8 @@ Inspect interrupted jobs in the event history before continuing.
 - Queued Resume jobs can run after restart. Check the run stage for new
   decisions that need your attention.
 - Replaying screening restores the approval wait even with zero candidates.
-  Resume when you are ready to proceed with the seed corpus.
+  With seeds, resume when you are ready to use them. Without seeds, retry
+  discovery and approve at least one paper before resuming.
 - Interrupted PDF indexing checks the source checksum before rebuilding
   missing evidence. Restore the original PDF if it has changed.
 - Background completion preserves the selected run and its in-progress form.

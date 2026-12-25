@@ -15,6 +15,13 @@ from src.literature_review.activity import (
     WorkbenchAlreadyRunningError,
     require_supported_platform,
 )
+from src.literature_review.cli_options import (
+    _ExtendTupleAction as _ExtendTupleAction,
+    _parser,
+    _port_number as _port_number,
+    _query_text as _query_text,
+    _workbench_parser,
+)
 from src.literature_review.config import AgentConfigurationError, AgentRuntimeConfig
 from src.literature_review.corpus import load_papers
 from src.literature_review.discovery import ApprovalService
@@ -22,15 +29,18 @@ from src.literature_review.documents.service import DocumentImportService
 from src.literature_review.exporting import export_audit_bundle
 from src.literature_review.models import CandidateStatus, RunStatus, WorkflowStage
 from src.literature_review.orchestrator import Orchestrator
+from src.literature_review.planning import ResearchPlanner, resolve_plan_corpus
 from src.literature_review.plugins import (
     AgentPluginError,
     ProviderPluginError,
     build_agent_factory,
     build_provider_registry,
 )
+from src.literature_review.profiles import ReviewProfile
 from src.literature_review.runtime import (
     build_engine,
     load_resume_full_text,
+    load_resume_profile,
     load_resume_query_texts,
     load_resume_settings,
     retry_discovery,
@@ -42,13 +52,18 @@ from src.literature_review.storage import (
     RunNotFoundError,
     SQLiteWorkflowStore,
 )
-from src.literature_review.version import VERSION
+from src.literature_review.version import VERSION as VERSION
 from src.literature_review.verification import (
     EvidenceReviewDecision,
     VerificationStatus,
 )
 from src.literature_review.workflow import StageExecutionError
 from src.literature_review.workbench.deletion import ArtifactDeletionManager
+from src.literature_review.workbench.discovery_service import (
+    EmptyCorpusError,
+    PendingCandidatesError,
+    require_discovery_ready,
+)
 from src.literature_review.workbench.jobs import WorkflowJobManager
 from src.literature_review.workbench.server import create_workbench_server
 from src.literature_review.workbench.service import (
@@ -56,204 +71,6 @@ from src.literature_review.workbench.service import (
     RunNotDeletableError,
     WorkbenchService,
 )
-
-
-class _ExtendTupleAction(argparse.Action):
-    def __call__(
-        self,
-        parser: argparse.ArgumentParser,
-        namespace: argparse.Namespace,
-        values: Sequence[str],
-        option_string: str | None = None,
-    ) -> None:
-        current = getattr(namespace, self.dest, self.default)
-        if isinstance(current, tuple):
-            current = []
-        setattr(namespace, self.dest, [*current, *values])
-
-
-def _port_number(value: str) -> int:
-    port = int(value)
-    if not 0 <= port <= 65535:
-        raise argparse.ArgumentTypeError("port must be between 0 and 65535")
-    return port
-
-
-def _query_text(value: str) -> str:
-    normalized = " ".join(value.split())
-    if not normalized or len(normalized) > 300:
-        raise argparse.ArgumentTypeError(
-            "query must contain 1 to 300 non-whitespace characters"
-        )
-    return normalized
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="literature-review")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
-    parser.add_argument(
-        "--db",
-        type=Path,
-        default=Path(".review-workflow/workflow.db"),
-        help="SQLite workflow database path",
-    )
-    parser.add_argument(
-        "--artifacts",
-        type=Path,
-        default=Path(".review-workflow/artifacts"),
-        help="persistent artifact root",
-    )
-    commands = parser.add_subparsers(dest="command")
-
-    start = commands.add_parser("start", help="start a persistent review run")
-    start.add_argument("--topic", required=True)
-    start.add_argument("--corpus", required=True, type=Path)
-    start.add_argument("--discover", action="store_true")
-    start.add_argument(
-        "--full-text",
-        action="store_true",
-        help="download or import PDFs and run claim-level evidence verification",
-    )
-    start.add_argument(
-        "--providers",
-        nargs="+",
-        action=_ExtendTupleAction,
-        default=("arxiv", "semantic_scholar"),
-        metavar="PROVIDER",
-        help="registered provider id; repeat or provide multiple values",
-    )
-    start.add_argument("--max-results", type=int, default=10)
-    start.add_argument(
-        "--query",
-        action="append",
-        type=_query_text,
-        default=[],
-        help="exact scholarly query; repeat up to eight times",
-    )
-
-    retry_discovery_parser = commands.add_parser(
-        "retry-discovery",
-        help="run another literature discovery attempt for an existing run",
-    )
-    retry_discovery_parser.add_argument("run_id")
-    retry_discovery_parser.add_argument(
-        "--providers",
-        nargs="+",
-        action=_ExtendTupleAction,
-        default=("arxiv", "semantic_scholar"),
-        metavar="PROVIDER",
-    )
-    retry_discovery_parser.add_argument("--max-results", type=int, default=10)
-    retry_discovery_parser.add_argument(
-        "--query",
-        action="append",
-        type=_query_text,
-        default=[],
-    )
-
-    resume = commands.add_parser("resume", help="resume a stored run")
-    resume.add_argument("run_id")
-
-    status = commands.add_parser("status", help="show one stored run")
-    status.add_argument("run_id")
-
-    commands.add_parser("list", help="list stored runs")
-
-    events = commands.add_parser("events", help="show a run event log")
-    events.add_argument("run_id")
-
-    attempts = commands.add_parser(
-        "discovery-attempts",
-        help="show saved discovery attempt history",
-    )
-    attempts.add_argument("run_id")
-
-    documents = commands.add_parser("documents", help="list full-text document state")
-    documents.add_argument("run_id")
-
-    claims = commands.add_parser("claims", help="list extracted atomic claims")
-    claims.add_argument("run_id")
-
-    evidence = commands.add_parser(
-        "evidence",
-        help="show claim-level verification results",
-    )
-    evidence.add_argument("run_id")
-
-    evidence_decide = commands.add_parser(
-        "evidence-decide",
-        help="record a claim evidence review decision",
-    )
-    evidence_decide.add_argument("run_id")
-    evidence_decide.add_argument("claim_id")
-    evidence_decide.add_argument(
-        "--action",
-        choices=("accept_risk", "require_revision"),
-        required=True,
-    )
-    evidence_decide.add_argument("--reason", required=True)
-
-    import_pdf = commands.add_parser(
-        "import-pdf",
-        help="import and index a local PDF for one citation key",
-    )
-    import_pdf.add_argument("run_id")
-    import_pdf.add_argument("citation_key")
-    import_pdf.add_argument("pdf_path", type=Path)
-
-    export = commands.add_parser("export", help="create a reproducible audit ZIP")
-    export.add_argument("run_id")
-    export.add_argument("--output", required=True, type=Path)
-    export.add_argument("--no-pdfs", action="store_true")
-
-    cancel = commands.add_parser("cancel", help="cancel a stored run")
-    cancel.add_argument("run_id")
-
-    delete = commands.add_parser("delete", help="delete a terminal stored run")
-    delete.add_argument("run_id")
-
-    candidates = commands.add_parser("candidates", help="list discovered papers")
-    candidates.add_argument("run_id")
-    candidates.add_argument(
-        "--status",
-        choices=tuple(status.value for status in CandidateStatus),
-    )
-
-    approve = commands.add_parser("approve", help="approve one candidate")
-    approve.add_argument("run_id")
-    approve.add_argument("candidate_id")
-    approve.add_argument("--reason", required=True)
-    approve.add_argument("--category", required=True)
-    approve.add_argument("--contribution", required=True)
-    approve.add_argument("--tags", action="extend", nargs="+", required=True)
-
-    for name in ("reject", "defer"):
-        decision = commands.add_parser(name, help=f"{name} one candidate")
-        decision.add_argument("run_id")
-        decision.add_argument("candidate_id")
-        decision.add_argument("--reason", required=True)
-
-    close = commands.add_parser(
-        "close-discovery", help="confirm all candidate decisions are complete"
-    )
-    close.add_argument("run_id")
-
-    commands.add_parser("doctor", help="check local installation and configuration")
-    commands.add_parser("plugins", help="list registered provider and agent plugins")
-
-    ui = commands.add_parser("ui", help="open the local review workbench")
-    ui.add_argument(
-        "--host",
-        choices=("127.0.0.1", "localhost"),
-        default="127.0.0.1",
-    )
-    ui.add_argument("--port", type=_port_number, default=8765)
-    ui.add_argument(
-        "--no-browser",
-        action="store_true",
-        help="serve the workbench without opening a browser",
-    )
-    return parser
 
 
 def _print_json(value: Any, *, stream: Any | None = None) -> None:
@@ -278,6 +95,41 @@ def _legacy_main() -> int:
 
 def _default_corpus_path() -> Path:
     return Path(__file__).with_name("resources") / "papers.json"
+
+
+def _preview_plan(args: argparse.Namespace) -> None:
+    plan = ResearchPlanner().plan(args.topic, profile=args.profile).to_dict()
+    if args.output is not None:
+        with args.output.open("x", encoding="utf-8") as stream:
+            _print_json(plan, stream=stream)
+    _print_json(plan)
+
+
+def _approved_plan(args: argparse.Namespace) -> ReviewProfile | None:
+    if args.plans is None:
+        if args.approve_plan:
+            raise ValueError("--approve-plan requires --plan or --plan-json")
+        return None
+    if len(args.plans) != 1:
+        raise ValueError("supply exactly one research plan")
+    if not args.approve_plan:
+        raise ValueError("--plan or --plan-json requires --approve-plan")
+    if args.query:
+        raise ValueError("edit queries in the plan instead of using --query")
+
+    source = args.plans[0]
+    raw = source.read_text(encoding="utf-8") if isinstance(source, Path) else source
+    plan = ReviewProfile.from_dict(json.loads(raw))
+    if plan.topic != args.topic.strip():
+        raise ValueError("--topic must match the approved plan topic")
+    return plan
+
+
+def _start_corpus(args: argparse.Namespace, plan: ReviewProfile | None) -> Path:
+    corpus = args.corpus
+    if corpus is None and (plan is None or plan.profile == "memory"):
+        corpus = _default_corpus_path()
+    return resolve_plan_corpus(plan, corpus, args.discover)
 
 
 def _print_configuration_error(exc: AgentConfigurationError) -> None:
@@ -413,6 +265,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(arguments)
     if args.command is None:
         return _legacy_main()
+
+    try:
+        if args.command == "plan":
+            _preview_plan(args)
+            return 0
+        if args.command == "start":
+            review_profile = _approved_plan(args)
+            corpus = _start_corpus(args, review_profile)
+    except (OSError, TypeError, ValueError) as exc:
+        _print_json(
+            {"error": "invalid_request", "message": str(exc)}, stream=sys.stderr
+        )
+        return 2
 
     require_supported_platform()
 
@@ -580,19 +445,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "close-discovery":
             activity = ActivityCoordinator.for_artifact_root(args.artifacts)
             with activity.resume_execution(args.run_id):
-                pending = store.list_candidates(
-                    args.run_id,
-                    status=CandidateStatus.PENDING,
-                )
-                if pending:
-                    _print_json(
-                        {
-                            "error": "approval_required",
-                            "pending_candidate_count": len(pending),
-                        },
-                        stream=sys.stderr,
-                    )
-                    return 3
+                require_discovery_ready(store, args.artifacts, args.run_id)
             _print_json({"run_id": args.run_id, "status": "ready_to_resume"})
             return 0
 
@@ -607,20 +460,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         stored_run.current_stage
                         == WorkflowStage.AWAITING_CORPUS_APPROVAL
                     ):
-                        pending = store.list_candidates(
-                            args.run_id,
-                            status=CandidateStatus.PENDING,
-                        )
-                        if pending:
-                            _print_json(
-                                {
-                                    "error": "approval_required",
-                                    "run_id": args.run_id,
-                                    "pending_candidate_count": len(pending),
-                                },
-                                stream=sys.stderr,
-                            )
-                            return 3
+                        require_discovery_ready(store, args.artifacts, args.run_id)
                     artifact_store = LocalArtifactStore(args.artifacts)
                     enabled, providers, max_results = load_resume_settings(
                         artifact_store,
@@ -634,6 +474,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         artifact_store,
                         args.run_id,
                     )
+                    review_profile = load_resume_profile(artifact_store, args.run_id)
                     engine = build_engine(
                         store,
                         args.artifacts,
@@ -642,6 +483,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         max_results=max_results,
                         query_texts=query_texts,
                         full_text_enabled=full_text_enabled,
+                        review_profile=review_profile,
                     )
                     run = engine.resume(args.run_id)
             finally:
@@ -664,8 +506,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 providers=tuple(args.providers),
                 max_results=args.max_results,
                 query_texts=tuple(args.query),
+                review_profile=review_profile,
             )
-            run = engine.start(args.topic, args.corpus)
+            run = engine.start(args.topic, corpus)
         elif args.command == "retry-discovery":
             if len(args.query) > 8:
                 _print_json(
@@ -695,6 +538,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise AssertionError(f"unhandled command: {args.command}")
         _print_json(run.to_dict())
         return 0
+    except PendingCandidatesError as exc:
+        _print_json(
+            {
+                "error": "approval_required",
+                "pending_candidate_count": exc.pending_count,
+                **({"run_id": exc.run_id} if args.command == "resume" else {}),
+            },
+            stream=sys.stderr,
+        )
+        return 3
+    except EmptyCorpusError as exc:
+        _print_json(
+            {"error": "empty_corpus", "run_id": exc.run_id, "message": str(exc)},
+            stream=sys.stderr,
+        )
+        return 3
     except RunNotDeletableError as exc:
         _print_json(
             {
@@ -790,21 +649,7 @@ if __name__ == "__main__":
 
 
 def workbench_main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="literature-review-workbench")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
-    parser.add_argument("--db", type=Path, default=Path(".review-workflow/workflow.db"))
-    parser.add_argument(
-        "--artifacts",
-        type=Path,
-        default=Path(".review-workflow/artifacts"),
-    )
-    parser.add_argument(
-        "--host",
-        choices=("127.0.0.1", "localhost"),
-        default="127.0.0.1",
-    )
-    parser.add_argument("--port", type=_port_number, default=8765)
-    parser.add_argument("--no-browser", action="store_true")
+    parser = _workbench_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     translated = [
         "--db",

@@ -18,7 +18,7 @@ multi-agent drafting, citation verification, and reproducible audit export.
 [View on GitHub](https://github.com/DavidZ05/multi-agent-literature-review-system){ .md-button }
 </div>
 
-<p class="lr-release">Current release: <strong>v0.8.2</strong> · Python 3.11–3.12 · macOS and Linux</p>
+<p class="lr-release">Current release: <strong>v0.9.0</strong> · Python 3.11–3.12 · macOS and Linux</p>
 </div>
 
 <figure class="lr-workbench-shot">

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
 
 from src.literature_review.activity import ActivityCoordinator
 from src.literature_review.discovery import ApprovalService
 from src.literature_review.models import CandidateStatus, CorpusDecision
 from src.literature_review.storage import SQLiteWorkflowStore
 from src.literature_review.workbench.commands import equivalent_command
+from src.literature_review.workbench.diagnostics import RuntimeDiagnostics
 
 
 class PendingCandidatesError(RuntimeError):
@@ -16,6 +18,27 @@ class PendingCandidatesError(RuntimeError):
         super().__init__(
             f"cannot close discovery while {pending_count} candidates remain pending"
         )
+
+
+class EmptyCorpusError(RuntimeError):
+    def __init__(self, run_id: str) -> None:
+        self.run_id = run_id
+        super().__init__(
+            "No seed or approved papers. Please retry discovery and approve at least one paper."
+        )
+
+
+def require_discovery_ready(
+    store: SQLiteWorkflowStore, artifact_root: Path, run_id: str
+) -> None:
+    candidates = store.list_candidates(run_id)
+    pending = sum(item.status == CandidateStatus.PENDING for item in candidates)
+    if pending:
+        raise PendingCandidatesError(run_id, pending)
+    if any(item.status == CandidateStatus.APPROVED for item in candidates):
+        return
+    if RuntimeDiagnostics(artifact_root).seed_records(run_id) == []:
+        raise EmptyCorpusError(run_id)
 
 
 class DiscoveryWorkbenchService:
@@ -125,14 +148,7 @@ class DiscoveryWorkbenchService:
 
     def close_discovery(self, run_id: str) -> dict[str, object]:
         with self.activity.resume_execution(run_id):
-            pending_count = len(
-                self.store.list_candidates(
-                    run_id,
-                    status=CandidateStatus.PENDING,
-                )
-            )
-            if pending_count:
-                raise PendingCandidatesError(run_id, pending_count)
+            require_discovery_ready(self.store, self.activity.artifact_root, run_id)
         return {
             "run_id": run_id,
             "status": "ready_to_resume",
@@ -153,4 +169,7 @@ class DiscoveryWorkbenchService:
         }
 
 
-__all__ = ["DiscoveryWorkbenchService", "PendingCandidatesError"]
+__all__ = [
+    "DiscoveryWorkbenchService", "EmptyCorpusError", "PendingCandidatesError",
+    "require_discovery_ready",
+]

@@ -37,6 +37,7 @@ class WorkbenchService:
         deletion_manager: ArtifactDeletionManager | None = None,
     ) -> None:
         self.store = store
+        self.include_empty_plan_details = False
         self._runs = RunWorkbenchService(
             store,
             cancel=cancel,
@@ -57,7 +58,9 @@ class WorkbenchService:
         return self._runs.list_runs()
 
     def get_run_detail(self, run_id: str) -> dict[str, object]:
-        return self._runs.get_run_detail(run_id)
+        return self._runs.get_run_detail(
+            run_id, include_empty_plan_details=self.include_empty_plan_details
+        )
 
     def decide_evidence(
         self,

@@ -1,8 +1,9 @@
 # Literature Discovery and Approval
 
-The search accepts any topic. Screening gives extra weight to mechanism,
-evaluation, reliability and multi-agent terms. Review matches against your
-research question and seed corpus before approving them.
+With an [approved plan](../site/research-plans.md), discovery uses its queries
+and weights candidate overlap with its keywords. Legacy runs retain the memory
+coverage terms. Inclusion and exclusion criteria guide human screening; they
+do not automatically approve, exclude or verify a paper.
 
 ## Start Discovery
 
@@ -59,7 +60,8 @@ literature-review resume RUN_ID
 
 `close-discovery` checks for pending decisions and reports readiness.
 `resume` advances the run. With zero approved candidates, the seed corpus
-is the only source for drafting. Before assigning a citation key the merger
+is the only source for drafting. With no seed records, the run stays at the
+gate until a paper is approved. Before assigning a citation key the merger
 checks DOI, arXiv ID and normalized source URLs across the seeds and approved
 candidates. Linked records retain the seed key even when one candidate
 provides the DOI and another connects it to the seed URL. The approved candidate
@@ -97,9 +99,7 @@ inspectable and do not discard successful results.
 
 ## Topic Scope
 
-Discovery queries can target any scholarly topic. The bundled deterministic
-Writer, Citation Auditor, Domain Expert, and structure template are currently
-optimized for the included memory-augmented LLM agent survey. For a different
-domain, discovery can still build and approve a corpus, but final synthesis
-requires a future topic-general ReviewProfile. Replacing Writer alone does not
-replace the protected review rubric.
+For a different topic, use a General or Custom plan. Supply your own corpus
+or omit it and enable discovery. Using only a new topic string in the legacy
+command changes retrieval but keeps the memory writing template. Retry uses
+the approved queries unless you supply new ones for that attempt.

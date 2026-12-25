@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from src.literature_review.citations import CITATION_PATTERN
+from src.literature_review.profiles import ReviewProfile
 from src.literature_review.verification.models import AtomicClaim, ClaimType
 
 
@@ -38,39 +39,41 @@ class ClaimExtractor:
         markdown: str,
         *,
         draft_version: int,
+        review_profile: ReviewProfile | None = None,
     ) -> tuple[AtomicClaim, ...]:
         section = "Preamble"
-        paragraph_index = 0
-        in_code = False
+        scope = review_profile.scope_lines if review_profile else frozenset()
+        fence = ""
         claims: list[AtomicClaim] = []
         paragraphs: list[tuple[str, str]] = []
         buffer: list[str] = []
 
         def flush() -> None:
-            nonlocal paragraph_index
-            if not buffer or section.lower() == "references":
-                buffer.clear()
-                return
             paragraph = " ".join(part.strip() for part in buffer if part.strip())
             buffer.clear()
             if paragraph:
                 paragraphs.append((section, paragraph))
-                paragraph_index += 1
 
         for raw_line in markdown.splitlines():
             line = raw_line.strip()
-            if line.startswith("```"):
-                flush()
-                in_code = not in_code
+            if fence:
+                if line.startswith(fence) and not line.strip(fence[0]):
+                    fence = ""
                 continue
-            if in_code:
+            marker = re.match(r"`{3,}|~{3,}", line)
+            if marker:
+                flush()
+                fence = marker.group()
                 continue
             heading = re.match(r"^#{1,6}\s+(.+?)\s*$", line)
             if heading:
                 flush()
                 section = heading.group(1).strip()
                 continue
-            if not line:
+            # Filter all bibliography formats before table and bullet handling.
+            if section.casefold() == "references":
+                continue
+            if not line or line in scope:
                 flush()
                 continue
             if line.startswith("|") and line.endswith("|"):
@@ -81,12 +84,10 @@ class ClaimExtractor:
                 row = " ".join(cell for cell in cells if cell)
                 if row:
                     paragraphs.append((section, row))
-                    paragraph_index += 1
                 continue
             if line.startswith(("- ", "* ")):
                 flush()
                 paragraphs.append((section, line[2:].strip()))
-                paragraph_index += 1
                 continue
             buffer.append(line)
         flush()
@@ -95,7 +96,7 @@ class ClaimExtractor:
             for sentence_number, sentence in enumerate(_split_sentences(paragraph)):
                 for clause_number, clause in enumerate(_split_atomic_clauses(sentence)):
                     text = clause.strip()
-                    if not text or _is_reference_entry(text):
+                    if not text:
                         continue
                     citation_keys = tuple(dict.fromkeys(_CITATION.findall(text)))
                     claim_type = _classify(text, citation_keys)
@@ -150,10 +151,6 @@ def _classify(text: str, citation_keys: tuple[str, ...]) -> ClaimType:
     if _TRANSITION_CUES.search(text) or len(text.split()) < 6:
         return ClaimType.TRANSITION
     return ClaimType.OPINION
-
-
-def _is_reference_entry(text: str) -> bool:
-    return bool(re.match(r"^\[[a-z][a-z0-9_-]+\]\s", text))
 
 
 __all__ = ["ClaimExtractor"]

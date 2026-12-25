@@ -1,14 +1,13 @@
 # Roadmap
 
-The [v0.8.2 release](releases/v0.8.2.md) covers numerical evidence,
-restart recovery, run selection and duplicate citations.
+[v0.9.0](releases/v0.9.0.md) introduces editable research plans, profile-aware
+reviews, an Agent timeline, and resumable agent execution.
 
 ## Next priorities
 
-1. **Versioned ReviewProfile contract** for topic scope, inclusion criteria,
-   required sections, review rubric, and deterministic writing strategy.
-2. **Independent agent checkpoints** so an interrupted drafting stage can resume
-   within the stage instead of restarting the complete attempt.
+1. **Bounded supplemental discovery** for evidence gaps, with human approval,
+   query budgets, and a limit on additional rounds.
+2. **Usage reporting** for call counts, latency, tokens and cost when available.
 3. **Model-backed semantic claim verifier** behind the existing citation-scoped,
    fail-closed verification contract.
 4. **OCR provenance** for scanned or low-quality PDFs.

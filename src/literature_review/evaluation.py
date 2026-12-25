@@ -21,6 +21,14 @@ class EvaluationReflectionAgent(RuntimeAwareAgent):
     ) -> dict[str, Any]:
         writer_iteration_count = len(revision_log)
         writer_revision_count = max(0, writer_iteration_count - 1)
+        profile = self.review_profile
+        context = {}
+        if profile is not None and profile.profile != "memory":
+            context = {
+                "topic": profile.topic,
+                "questions": list(profile.questions),
+                "rubric": list(profile.rubric),
+            }
         if self.backend_note() == "api":
             response = self.call_api(
                 load_prompt("evaluation_reflection"),
@@ -53,6 +61,7 @@ class EvaluationReflectionAgent(RuntimeAwareAgent):
                 )
                 scores["overall"] = min(scores["overall"], component_average)
             return {
+                **context,
                 "agent": "Evaluation / Reflection Agent",
                 "backend": self.backend_note(),
                 "scores": scores,
@@ -83,11 +92,23 @@ class EvaluationReflectionAgent(RuntimeAwareAgent):
             )
         process_score = 5.0 if len(revision_log) <= 2 else 4.0
         coverage_score = 5.0 if search_report["records_included"] >= 10 else 3.0
+        if profile is not None and profile.profile != "memory":
+            domain = review_report.get("expert_panel", {}).get("domain_review", {})
+            coverage = domain.get("coverage", {})
+            gaps = domain.get("missing_or_weak_areas", [])
+            # Model reviewers may supply notes, not booleans. Do not score notes as passes.
+            checks = [value for value in coverage.values() if isinstance(value, bool)]
+            coverage_score = round(5 * sum(checks) / len(checks), 2) if checks else 3.0
+            if not search_report["records_included"]:
+                coverage_score = 0.0
+            if final_verification["status"] != "accepted":
+                process_score = min(process_score, 3.0)
         average = round(
             (citation_score + support_score + process_score + coverage_score) / 4,
             2,
         )
-        return {
+        report = {
+            **context,
             "agent": "Evaluation / Reflection Agent",
             "backend": self.backend_note(),
             "scores": {
@@ -104,6 +125,24 @@ class EvaluationReflectionAgent(RuntimeAwareAgent):
             "records_included": search_report["records_included"],
             "final_status": final_verification["status"],
             "evidence_status": _evidence_status(evidence_context),
+        }
+        if profile is not None and profile.profile != "memory":
+            return {
+                **report,
+                "reflections": [
+                    f"The review of {profile.topic} drew on {report['records_included']} approved records.",
+                    f"Panel coverage checks met: {sum(checks)} of {len(checks)}."
+                    if checks else "The panel supplied no binary coverage checks.",
+                    f"Final verification: {report['final_status']}. "
+                    f"Evidence review: {report['evidence_status'] or 'not recorded'}.",
+                ],
+                "next_run_improvements": [
+                    *(f"Check source coverage for: {gap}" for gap in gaps),
+                    f"Screen additional sources using the planned query: {profile.queries[0]}",
+                ],
+            }
+        return {
+            **report,
             "reflections": [
                 "Structured source memory reduced fabricated-reference risk.",
                 "Expert review is useful only when synthesized feedback is passed back to Writer.",
@@ -148,6 +187,11 @@ class EvaluationReflectionAgent(RuntimeAwareAgent):
             lines.insert(6, f"Evidence status: `{report['evidence_status']}`")
         for name, score in report["scores"].items():
             lines.append(f"- {name}: {float(score):.1f}/5.0")
+        if "topic" in report:
+            lines.extend(["", f"## Review scope: {report['topic']}"])
+            lines.extend(f"- {item}" for item in report["questions"])
+            lines.extend(["", "## Rubric"])
+            lines.extend(f"- {item}" for item in report["rubric"])
         lines.extend(["", "## Reflections"])
         lines.extend(f"- {item}" for item in report["reflections"])
         lines.extend(["", "## Next Run Improvements"])

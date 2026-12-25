@@ -11,6 +11,8 @@
   evidence verification, plugins, and troubleshooting.
 - [`configuration.md`](configuration.md): deterministic/API modes, per-agent
   profiles, provider credentials, and environment loading.
+- [Research plans](../site/research-plans.md): profile selection, preview,
+  approval, and starting a review without seed papers.
 - [`discovery.md`](discovery.md): queries, candidate approval, durable retries,
   failure behavior, and current topic scope.
 - [`evidence_verification.md`](evidence_verification.md): PDF acquisition,

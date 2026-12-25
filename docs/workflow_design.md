@@ -6,20 +6,20 @@ persistent workflow engine.
 
 ## Review Profile Scope
 
-Discovery planning, persistence, approval, PDF processing, claim evidence, and
-audit export are domain-neutral infrastructure. The bundled deterministic
-Search handoff, Writer, Citation Auditor, Domain Expert, and structure rubric
-remain optimized for the memory-augmented LLM agent survey that originated this
-project. A different discovery topic does not by itself replace that synthesis
-profile.
+An explicit [research plan](../site/research-plans.md) is a versioned
+`ReviewProfile`. Planning runs locally before job submission. Approval binds
+the topic, queries, keywords, questions, inclusion and exclusion criteria,
+section order and review rubric to a fingerprint in the run creation event.
+The same profile is stored in the request and in `inputs/research_plan.json`.
+Resume and discovery retry check the approved inputs against the SQLite event.
+Changing the plan requires a new run. Legacy starts use the memory template.
 
 Runtime API-agent prompts are packaged under
 `src/literature_review/prompts/`. They treat payload text as untrusted research
 data and preserve the same structured result contracts. Search, Citation
-Auditor, and Final Verification are protected deterministic roles. A future
-`ReviewProfile` contract should supply topic, inclusion criteria, required
-sections, coverage rubric, and deterministic writing strategy together so the
-system can generalize domains without weakening its gates.
+Auditor, and Final Verification are protected deterministic roles. The
+General and Custom modes share a corpus-based writing strategy and enforce
+the approved outline, including Abstract and References.
 
 ## Workbench Service Boundaries
 
@@ -93,9 +93,11 @@ uses it to show:
 - a lightweight seed-corpus alignment hint;
 - recommended next actions.
 
-For zero-candidate discovery runs, the Workbench changes the continuation action
-from "Close discovery" to "Continue with seed corpus". This action checks
-readiness. Resume advances the workflow using the seed corpus.
+When discovery finds no candidates, "Continue with seed corpus" checks
+readiness only if there are seed papers. Resume then advances the workflow.
+Without seeds, at least one candidate must be approved. Rejecting or deferring
+all candidates does not satisfy this gate. Both the CLI and Workbench block
+continuation with `empty_corpus` and offer a discovery retry.
 
 ## Failure Policy
 
@@ -108,7 +110,7 @@ readiness. Resume advances the workflow using the seed corpus.
 - Approved candidates exist: the approval gate builds an augmented corpus and
   drafting uses that corpus.
 - When a user resumes with zero approved candidates, drafting uses the seed
-  corpus only.
+  corpus only. If that corpus is empty, the gate stays closed.
 
 ## Discovery Attempts and Retry
 
@@ -140,6 +142,37 @@ evaluation, and reliability variants. Users may replace these with up to eight
 exact scholarly queries in either the CLI or Workbench. arXiv converts query
 text to a bounded keyword conjunction instead of requiring one long exact
 phrase; Semantic Scholar receives the normalized query text directly.
+
+## Review Synthesizer Inputs
+
+```mermaid
+flowchart TD
+    A[Approved papers] --> S[Search Agent]
+    S -->|Search report| W[Writer]
+    W -->|Draft| C[Citation Auditor]
+    W -->|Draft| D[Domain Expert]
+    W -->|Draft| M[Structure Mentor]
+    A --> C
+    A --> D
+    S -->|Search report| D
+    C -->|citation_audit.json| R[Review Synthesizer]
+    D -->|domain_review.json| R
+    M -->|structure_review.json| R
+    R -->|revision_plan.json| O{Orchestrator}
+    O -->|Revise with panel feedback| W
+    O -->|Release accepted draft| P[Polish]
+    O -->|Stalled or exhausted| X[Quality rejection]
+```
+
+The diagram shows logical dependencies. The orchestrator invokes the three
+reviewers in order and passes their report objects to `synthesize` in that
+same order. It does not pass raw Markdown as a fourth report. The profile
+is shared context. On revision, Writer receives the panel reports and the
+synthesized plan. Each iteration saves all four JSON files. Synthesizer
+events include the three input hashes under `payload.input_reports`.
+Each role receives a copy of its inputs so a plugin cannot rewrite a previous
+report in place. Human requests to revise unsupported claims stay in Writer's
+feedback across subsequent panel rounds.
 
 ## Full-Text Evidence Path
 
@@ -259,11 +292,20 @@ Corresponding `agent_stage_completed` events make the Drafting sequence visible 
 SQLite and audit exports. Failed and interrupted attempts remain available for
 diagnosis instead of disappearing with a temporary directory.
 
-The durable workflow checkpoint covers the complete Drafting stage.
-The journal is audit history, not a set of independently reusable Agent
-checkpoints: resuming an interrupted attempt reruns Drafting from the last valid
-workflow checkpoint. Independent Agent-level resume requires versioned input
-fingerprints and output hashes for every sub-stage and remains roadmap work.
+The journal is append-only. A separate `agent_checkpoints/` directory stores
+atomic, per-iteration results for replaceable roles. If Drafting was interrupted,
+the next attempt validates the ordered chain using the run, version, public
+runtime settings, plugin manifest, profile, revision, inputs, prompt and
+previous result fingerprint. Missing or corrupt results are recomputed along
+with their dependents. Protected roles are always executed on this traversal.
+Quality rejection invalidates the Writer checkpoint so a retry cannot
+silently replay the rejected draft and its downstream reviews.
+The full-text evaluator runs as a separate workflow stage. Standalone one-shot
+execution does not reuse persistent agent checkpoints.
+
+The Workbench renders `agent_started`, `agent_completed`, `agent_failed` and
+`agent_reused` from the run event history. Checkpoint hashes detect corruption;
+they are not a defense against someone with write access to the local system.
 
 ## Audit Export
 

@@ -23,7 +23,27 @@ literature-review-workbench
 
 浏览器会打开 `http://127.0.0.1:8765/`。工作台仅监听本机回环地址，不应直接暴露到公网。
 
-## 创建可恢复任务
+## 调研新主题
+
+创建任务时，将“综述模式”切换为“通用”或“自定义”。开启检索时可以留空语料路径，从零开始筛选；关闭检索时，请提供本领域的 JSON 语料库。
+
+点击“预览计划”，逐行编辑研究问题、关键词、检索式、纳排标准、章节和评审标准，确认后再启动。预览在本地生成，不调用外部服务。修改后需要重新确认。审批计划不代表批准候选论文。
+
+```bash
+literature-review plan --profile general --topic "Retrieval-Augmented Generation" --output rag.json
+```
+
+检查并编辑 `rag.json` 后运行：
+
+```bash
+literature-review start --topic "Retrieval-Augmented Generation" --plan rag.json --approve-plan --discover --providers arxiv
+```
+
+无种子库时至少批准一篇论文才能继续。任务详情中可查看已批准的研究计划和 Agent 时间线。恢复中断的起草任务时，系统会复用校验通过的结果，重新执行受保护的审核步骤。详见 [v0.9.0 更新说明](../releases/v0.9.0.md)。
+
+## 运行原有记忆研究示例
+
+不指定计划时保留原有记忆研究模板，仅修改主题不会切换写作模式。
 
 ```bash
 literature-review start \

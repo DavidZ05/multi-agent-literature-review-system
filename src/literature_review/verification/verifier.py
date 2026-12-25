@@ -126,7 +126,7 @@ class ClaimVerifier:
             "verification_count": len(verifications),
             "status_counts": dict(sorted(counts.items())),
             "blocking_count": len(blocking),
-            "accepted": not blocking,
+            "accepted": bool(verifications) and not blocking,
             "blocking_claim_ids": sorted({item.claim_id for item in blocking}),
             "claims": [claim.to_dict() for claim in claims],
             "verifications": [item.to_dict() for item in verifications],
@@ -155,7 +155,7 @@ class ClaimVerifier:
                 }
             )
         return {
-            "accepted": not issues,
+            "accepted": bool(verifications) and not issues,
             "issues": issues,
             "instruction": (
                 "Revise or remove every blocking claim. Do not substitute a different citation "

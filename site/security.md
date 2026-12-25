@@ -16,6 +16,9 @@ or local artifacts.
 SQLite state, source PDFs, extracted passages, prompts, drafts, and audit exports
 inherit local filesystem permissions. They are not encrypted by the project.
 Remote providers receive only the queries or prompts needed for enabled features.
+Research plans can appear in equivalent CLI commands, model prompts and
+audit exports. Keep secrets out of plans and inspect saved agent outputs
+before sharing an export.
 
 ## Content and plugin risks
 

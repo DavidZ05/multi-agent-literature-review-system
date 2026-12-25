@@ -49,6 +49,10 @@
       funnelScreened: "Screened", funnelNew: "New candidates", discoveryAttempts: "Attempts",
       attemptSummary: "Attempt {number} · {status} · {providers}",
       continueSeedCorpus: "Continue with seed corpus",
+      empty_corpus: "No seed or approved papers. Retry discovery and approve at least one paper.",
+      discoveryIssue_empty_corpus: "No approved papers",
+      discoveryMessage_empty_corpus: "This run has no seed papers or approved candidates.",
+      recommendation_approve_or_retry: "Approve at least one paper and resolve all pending candidates. If none are pending, retry discovery.",
       discoveryIssue_ok: "Discovery ready",
       discoveryIssue_not_run: "Discovery not run",
       discoveryIssue_running: "Discovery running",
@@ -92,6 +96,29 @@
       enableDiscovery: "Discover additional literature", providers: "Providers",
       enableFullText: "Download PDFs and verify claims against full text",
       maxResults: "Maximum results per query", startRun: "Start run",
+      reviewProfile: "Review profile", profile_memory: "Memory", profile_general: "General", profile_custom: "Custom",
+      discoveryOnly: "Optional. Leave blank to use only papers found by discovery.",
+      corpusRequired: "A corpus path is required when discovery is off.",
+      previewPlan: "Preview plan", generatingPlan: "Generating plan...", discardPlan: "Discard plan",
+      researchPlan: "Research plan", planApproval: "I approve this research plan.",
+      planHint: "One item per line. All fields are required.",
+      planTopic: "Enter a topic of 1 to 250 characters.",
+      planRequired: "Preview and approve the research plan before starting.",
+      planInvalid: "Check the plan and run settings, then try again.",
+      planEmpty: "Enter at least one item in each field.",
+      planQueries: "Use up to 8 queries, each at most 300 characters.",
+      planSections: "Use 3 to 16 unique titles (up to 120 characters each, no #). Start with Abstract and end with References.",
+      fixedSections: "The Memory profile uses a fixed outline.",
+      questions: "Research questions", keywords: "Keywords", queries: "Search queries",
+      inclusion_criteria: "Inclusion criteria", exclusion_criteria: "Exclusion criteria",
+      sections: "Section titles", rubric: "Evaluation rubric",
+      agentTimeline: "Agent timeline", noAgentEvents: "No agent activity yet",
+      reportInputs: "Input reports", citation_audit: "Citation audit", domain_review: "Domain review",
+      structure_review: "Structure review", review_synthesizer: "Review Synthesizer",
+      agent_started: "Started", agent_completed: "Completed", agent_failed: "Failed",
+      agent_reused: "Reused on resume", iteration: "Iteration {number}",
+      drafting: "Drafting", reviewing: "Reviewing", revising: "Revising",
+      polishing: "Polishing", final_verification: "Final verification", evaluating: "Evaluating",
       evidenceReview: "Claim evidence review", claim: "Claim", citation: "Citation", pages: "Pages",
       claimEvidence: "Claim evidence", noEvidenceClaims: "No claim evidence is available yet.",
       evidenceSummary: "{documents} documents · {claims} claims · {blocking} blocking",
@@ -182,6 +209,10 @@
       funnelScreened: "筛选后", funnelNew: "新增候选", discoveryAttempts: "检索轮次",
       attemptSummary: "第 {number} 轮 · {status} · {providers}",
       continueSeedCorpus: "使用种子语料继续",
+      empty_corpus: "没有种子论文或已批准的论文。请重新检索并至少批准一篇论文。",
+      discoveryIssue_empty_corpus: "尚无已批准的论文",
+      discoveryMessage_empty_corpus: "此任务没有种子论文，也没有已批准的候选论文。",
+      recommendation_approve_or_retry: "请至少批准一篇论文，并处理全部待审批论文。若没有待审批论文，请重新检索。",
       discoveryIssue_ok: "检索可用",
       discoveryIssue_not_run: "未运行检索",
       discoveryIssue_running: "正在检索",
@@ -225,6 +256,29 @@
       enableDiscovery: "检索更多文献", providers: "检索平台",
       enableFullText: "下载 PDF，并按全文证据核验论断",
       maxResults: "每条查询的最大结果数", startRun: "开始运行",
+      reviewProfile: "综述模式", profile_memory: "记忆研究", profile_general: "通用", profile_custom: "自定义",
+      discoveryOnly: "可选。留空时仅使用本次检索发现的论文。",
+      corpusRequired: "关闭检索后必须填写语料路径。",
+      previewPlan: "预览计划", generatingPlan: "正在生成计划...", discardPlan: "放弃计划",
+      researchPlan: "研究计划", planApproval: "我已审核并批准此研究计划。",
+      planHint: "每行填写一项，所有字段均为必填项。",
+      planTopic: "请填写 1 至 250 个字符的研究主题。",
+      planRequired: "开始运行前，请预览并批准研究计划。",
+      planInvalid: "请检查研究计划和运行设置后重试。",
+      planEmpty: "每个字段至少填写一项。",
+      planQueries: "最多填写 8 条检索式，每条不超过 300 个字符。",
+      planSections: "请填写 3 至 16 个不重复的标题，每个不超过 120 个字符且不含 #。首项为 Abstract，末项为 References。",
+      fixedSections: "记忆研究模式使用固定大纲。",
+      questions: "研究问题", keywords: "关键词", queries: "检索式",
+      inclusion_criteria: "纳入标准", exclusion_criteria: "排除标准",
+      sections: "章节标题", rubric: "评价标准",
+      agentTimeline: "Agent 时间线", noAgentEvents: "暂无 Agent 活动",
+      reportInputs: "输入报告", citation_audit: "引用审计", domain_review: "领域评审",
+      structure_review: "结构评审", review_synthesizer: "评审综合器",
+      agent_started: "已开始", agent_completed: "已完成", agent_failed: "失败",
+      agent_reused: "继续运行时复用了已有结果", iteration: "第 {number} 轮",
+      drafting: "起草", reviewing: "审阅", revising: "修订",
+      polishing: "润色", final_verification: "最终核验", evaluating: "评估",
       evidenceReview: "论断证据审查", claim: "论断", citation: "引用", pages: "页码",
       claimEvidence: "论断证据", noEvidenceClaims: "尚无可审查的论断证据。",
       evidenceSummary: "{documents} 份文档 · {claims} 条论断 · {blocking} 条阻塞",
@@ -271,7 +325,11 @@
   };
 
   const config = readConfig();
+  const planFields = [
+    "questions", "keywords", "queries", "inclusion_criteria", "exclusion_criteria", "sections", "rubric"
+  ];
   const apiPaths = Object.freeze({
+    plan: "/api/plan",
     runs: "/api/runs",
     jobs: "/api/jobs/",
     events: "/events",
@@ -294,6 +352,8 @@
     language: storedLanguage() || browserLanguage(),
     runs: [],
     detail: null,
+    planPreview: null,
+    planRequest: null,
     candidates: [],
     selectedRunId: storedSelectedRunId(),
     selectedCandidateId: null,
@@ -437,7 +497,7 @@
         input.type = "checkbox";
         input.name = name;
         input.value = provider.id;
-        input.checked = provider.default_enabled !== false;
+        input.defaultChecked = provider.default_enabled !== false;
         input.id = `${prefix}-${provider.id.replaceAll("_", "-")}`;
         const text = document.createElement("span");
         text.textContent = provider.label || provider.id;
@@ -855,6 +915,8 @@
   function renderAll() {
     renderRuns();
     renderRunDetail();
+    renderResearchPlan();
+    renderAgentTimeline();
     renderDiscoverySummary();
     renderEvidence();
     renderCandidates();
@@ -965,6 +1027,75 @@
     renderRuntime(state.detail.runtime);
   }
 
+  function renderResearchPlan() {
+    const plan = state.detail?.research_plan;
+    const panel = byId("research-plan");
+    const fields = byId("saved-plan-fields");
+    fields.replaceChildren();
+    panel.hidden = !plan;
+    byId("plan-profile").textContent = plan ? t(`profile_${plan.profile}`) : "";
+    if (!plan) {
+      panel.open = false;
+      return;
+    }
+    for (const key of planFields) {
+      const group = document.createElement("section");
+      group.className = `plan-${key}`;
+      const title = document.createElement("h3");
+      title.textContent = t(key);
+      const list = document.createElement("ul");
+      for (const value of plan[key]) {
+        const item = document.createElement("li");
+        item.textContent = value;
+        list.append(item);
+      }
+      group.append(title, list);
+      fields.append(group);
+    }
+  }
+
+  function renderAgentTimeline() {
+    const events = state.detail?.agent_timeline;
+    const panel = byId("agent-timeline");
+    const latest = byId("timeline-latest");
+    const list = byId("timeline-events");
+    list.replaceChildren();
+    latest.textContent = "";
+    panel.hidden = !Array.isArray(events);
+    if (panel.hidden || !events.length) {
+      panel.open = false;
+      if (!panel.hidden) latest.textContent = t("noAgentEvents");
+      return;
+    }
+    // Keep the latest change in view, even on long resumed runs.
+    for (const event of events.slice().reverse()) {
+      const { agent_id, iteration, error_type } = event.payload;
+      const status = t(event.event_type);
+      const name = agent_id === "review_synthesizer" ? t(agent_id) : agent_id;
+      if (!list.childElementCount) latest.textContent = `${name} · ${status}`;
+      const row = document.createElement("li");
+      row.dataset.event = event.event_type;
+      const agent = document.createElement("strong");
+      agent.textContent = name;
+      const label = document.createElement("span");
+      label.textContent = status;
+      const meta = document.createElement("small");
+      meta.textContent = [
+        iteration == null ? "" : t("iteration", { number: iteration }),
+        event.stage && t(event.stage).replaceAll("_", " "),
+        safeDate(event.created_at), error_type
+      ].filter(Boolean).join(" · ");
+      row.append(agent, label, meta);
+      if (agent_id === "review_synthesizer" && event.payload.input_reports) {
+        const inputs = document.createElement("small");
+        const reports = Object.keys(event.payload.input_reports);
+        inputs.textContent = t("reportInputs") + ": " + reports.map((key) => t(key)).join(" · ");
+        row.append(inputs);
+      }
+      list.append(row);
+    }
+  }
+
   function discoverySummary() {
     return state.detail && state.detail.discovery_summary
       ? state.detail.discovery_summary
@@ -979,6 +1110,7 @@
   function isZeroCandidateDiscoveryGate() {
     const run = state.detail && state.detail.run;
     return isZeroCandidateDiscovery()
+      && discoverySummary().corpus_alignment?.status !== "empty"
       && run
       && run.status === "waiting"
       && run.current_stage === "awaiting_corpus_approval";
@@ -1184,6 +1316,9 @@
       && ["zero_candidates", "provider_failure"].includes(discoverySummary().issue);
     byId("candidates-empty").hidden = candidates.length !== 0 || showDiscoveryEmpty;
     byId("discovery-empty").hidden = !showDiscoveryEmpty;
+    byId("discovery-empty-hint").textContent = t(
+      discoverySummary().corpus_alignment?.status === "empty" ? "empty_corpus" : "discoveryEmptyHint"
+    );
     candidates.forEach((candidate) => body.append(candidateRow(candidate)));
   }
 
@@ -1400,14 +1535,20 @@
     const unresolvedEvidence = hasRun
       && run.current_stage === "awaiting_evidence_review"
       && evidenceClaims().some((claim) => claim.blocking && !claim.decision);
-    if (unresolvedEvidence) byId("resume-run-button").disabled = true;
-    byId("close-discovery-button").disabled = !hasRun || mutationPending || run.current_stage !== "awaiting_corpus_approval";
+    const atCorpusGate = run?.current_stage === "awaiting_corpus_approval";
+    const counts = candidateCounts();
+    const seedlessBlocked = atCorpusGate && discoverySummary().corpus_alignment?.status === "empty"
+      && (counts.approved === 0 || counts.pending > 0);
+    if (unresolvedEvidence || seedlessBlocked) byId("resume-run-button").disabled = true;
+    byId("close-discovery-button").disabled = !atCorpusGate || mutationPending || seedlessBlocked;
     const canRetryDiscovery = hasRun && (
       (run.status === "waiting" && run.current_stage === "awaiting_corpus_approval")
       || (run.status === "retry_wait" && run.current_stage === "discovering")
     );
     byId("retry-discovery-button").disabled = mutationPending || !canRetryDiscovery;
     byId("new-run-button").disabled = mutationPending;
+    byId("empty-new-run-button").disabled = mutationPending;
+    updateNewRunControls();
     document.querySelectorAll(".run-button").forEach((link) => {
       const disabled = state.pending || state.deletingRun;
       link.setAttribute("aria-disabled", String(disabled));
@@ -1465,7 +1606,12 @@
     try {
       await operation();
     } catch (error) {
-      showFeedback(errorMessage(error), true);
+      if (byId("new-run-dialog").open) {
+        newRunError(error.code === "invalid_request" && state.planPreview
+          ? t("planInvalid") : errorMessage(error));
+      } else {
+        showFeedback(errorMessage(error), true);
+      }
     } finally {
       state.pending = false;
       updateActions();
@@ -1610,27 +1756,193 @@
     openDialog("survey-preview-dialog");
   }
 
+  function newRunError(message, field) {
+    const error = byId("new-run-error");
+    error.textContent = message;
+    error.hidden = !message;
+    if (field) field.focus();
+  }
+
+  function updateNewRunControls() {
+    const memory = byId("new-run-profile").value === "memory";
+    const discover = byId("new-run-discover").checked;
+    const preview = Boolean(state.planPreview);
+    const busy = Boolean(state.planRequest) || state.pending;
+    byId("new-run-corpus").required = memory || !discover;
+    byId("corpus-hint").hidden = memory;
+    byId("corpus-hint").textContent = t(discover ? "discoveryOnly" : "corpusRequired");
+    byId("legacy-queries").hidden = !memory || preview;
+    byId("new-run-queries").disabled = !discover || !memory || preview;
+    byId("new-run-max-results").disabled = !discover;
+    document.querySelectorAll('input[name="providers"]').forEach((input) => {
+      input.disabled = !discover;
+    });
+    byId("plan-preview").hidden = !preview;
+    const approval = byId("plan-approved");
+    approval.required = preview;
+    const button = byId("preview-plan-button");
+    button.hidden = preview;
+    button.disabled = busy;
+    button.classList.toggle("primary", !memory);
+    button.textContent = t(state.planRequest ? "generatingPlan" : "previewPlan");
+    const start = byId("start-run-button");
+    start.hidden = !memory && !preview;
+    start.disabled = busy || (preview ? !approval.checked : !memory);
+  }
+
+  function discardPlan() {
+    state.planRequest = null;
+    state.planPreview = null;
+    byId("plan-context").textContent = "";
+    byId("plan-fields").replaceChildren();
+    byId("plan-approved").checked = false;
+    newRunError("");
+    updateNewRunControls();
+  }
+
+  function openNewRunDialog() {
+    byId("new-run-form").reset();
+    byId("new-run-corpus").value = config.defaultCorpusPath || "";
+    discardPlan();
+    openDialog("new-run-dialog");
+    byId("new-run-dialog").scrollTop = 0;
+  }
+
+  function renderPlanEditor(plan) {
+    byId("plan-context").textContent = t("profile_" + plan.profile) + " · " + plan.topic;
+    const fields = byId("plan-fields");
+    fields.replaceChildren();
+    for (const key of planFields) {
+      const group = document.createElement("div");
+      group.className = "plan-" + key;
+      const label = document.createElement("label");
+      label.textContent = t(key);
+      const input = document.createElement("textarea");
+      input.id = "plan-" + key.replaceAll("_", "-");
+      label.htmlFor = input.id;
+      input.className = "field";
+      input.required = true;
+      input.rows = Math.max(2, Math.min(8, plan[key].length));
+      input.value = plan[key].join("\n");
+      group.append(label, input);
+      if (key === "sections" || key === "queries") {
+        const hint = document.createElement("p");
+        hint.className = "field-hint";
+        hint.id = input.id + "-hint";
+        input.setAttribute("aria-describedby", hint.id);
+        input.readOnly = key === "sections" && plan.profile === "memory";
+        hint.textContent = key === "queries" ? t("planQueries")
+          : t(input.readOnly ? "fixedSections" : "planSections");
+        group.append(hint);
+      }
+      fields.append(group);
+    }
+  }
+
+  async function previewPlan() {
+    if (state.planRequest || state.pending) return;
+    const topic = byId("new-run-topic").value.trim();
+    const profile = byId("new-run-profile").value;
+    if (!topic || Array.from(topic).length > 250) {
+      newRunError(t("planTopic"), byId("new-run-topic"));
+      return;
+    }
+    const request = { topic, profile };
+    state.planRequest = request;
+    newRunError("");
+    updateNewRunControls();
+    try {
+      const plan = await api(apiPaths.plan, { method: "POST", body: request });
+      if (state.planRequest !== request) return;
+      if (plan?.version !== 1 || plan.topic !== topic || plan.profile !== profile
+          || !planFields.every((key) => Array.isArray(plan[key]) && plan[key].length
+            && plan[key].every((value) => typeof value === "string" && value.trim()))) {
+        newRunError(t("invalid_json"));
+        return;
+      }
+      const overrides = queryLines("new-run-queries");
+      if (profile === "memory" && overrides.length) plan.queries = overrides;
+      state.planPreview = plan;
+      renderPlanEditor(plan);
+    } catch (error) {
+      if (state.planRequest === request) newRunError(errorMessage(error));
+    } finally {
+      if (state.planRequest === request) {
+        state.planRequest = null;
+        updateNewRunControls();
+        if (state.planPreview) {
+          byId("plan-heading").focus({ preventScroll: true });
+          byId("plan-preview").scrollIntoView({ block: "start" });
+        }
+      }
+    }
+  }
+
+  function approvedPlan() {
+    const plan = { ...state.planPreview };
+    if (!byId("plan-approved").checked || plan.topic !== byId("new-run-topic").value.trim()
+        || plan.profile !== byId("new-run-profile").value) {
+      newRunError(t("planRequired"));
+      return null;
+    }
+    for (const key of planFields) {
+      const input = byId("plan-" + key.replaceAll("_", "-"));
+      const items = input.value.split("\n").map((line) => line.trim()).filter(Boolean);
+      if (!items.length) {
+        newRunError(t("planEmpty"), input);
+        return null;
+      }
+      if (key === "queries" && (items.length > 8 || items.some((q) => Array.from(q).length > 300))) {
+        newRunError(t("planQueries"), input);
+        return null;
+      }
+      if (key === "sections" && (items.length < 3 || items.length > 16
+          || items[0] !== "Abstract" || items.at(-1) !== "References"
+          || new Set(items.map((title) => title.toLowerCase())).size !== items.length
+          || items.some((title) => title.includes("#") || Array.from(title).length > 120))) {
+        newRunError(t("planSections"), input);
+        return null;
+      }
+      plan[key] = items;
+    }
+    return plan;
+  }
+
   async function startRun(event) {
     event.preventDefault();
+    if (state.pending || state.planRequest) return;
+    const memory = byId("new-run-profile").value === "memory";
+    if (!memory && !state.planPreview) {
+      await previewPlan();
+      return;
+    }
+    const plan = state.planPreview && approvedPlan();
+    if (state.planPreview && !plan) return;
+    const corpus = byId("new-run-corpus");
+    if (corpus.required && !corpus.value.trim()) {
+      newRunError(t("corpusRequired"), corpus);
+      return;
+    }
     const discover = byId("new-run-discover").checked;
     const providers = selectedProviders("providers");
     if (discover && providers.length === 0) {
-      showFeedback(t("providerRequired"), true);
+      newRunError(t("providerRequired"));
       return;
     }
-    const queries = queryLines("new-run-queries");
+    const queries = plan ? [] : queryLines("new-run-queries");
     if (queries.length > 8 || queries.some((query) => query.length > 300)) {
-      showFeedback(t("queryRequired"), true);
+      newRunError(t("queryRequired"), byId("new-run-queries"));
       return;
     }
+    newRunError("");
     const body = {
-      topic: byId("new-run-topic").value,
-      corpus_path: byId("new-run-corpus").value,
+      topic: plan ? plan.topic : byId("new-run-topic").value,
+      corpus_path: memory ? corpus.value : corpus.value.trim(),
       discover,
       full_text: byId("new-run-full-text").checked,
       providers,
       max_results: Number(byId("new-run-max-results").value),
-      queries
+      ...(plan ? { research_plan: plan, plan_approved: true } : { queries })
     };
     await withPending(async () => {
       const payload = await api("/api/runs", { method: "POST", body });
@@ -1922,8 +2234,8 @@
       try { localStorage.setItem("literature-review-language", language); } catch (_) {}
       applyLanguage(language);
     });
-    byId("new-run-button").addEventListener("click", () => openDialog("new-run-dialog"));
-    byId("empty-new-run-button").addEventListener("click", () => openDialog("new-run-dialog"));
+    byId("new-run-button").addEventListener("click", openNewRunDialog);
+    byId("empty-new-run-button").addEventListener("click", openNewRunDialog);
     byId("events-button").addEventListener("click", openEvents);
     byId("preview-run-button").addEventListener("click", previewSurvey);
     byId("download-survey-button").addEventListener("click", () => downloadRunArtifact("survey"));
@@ -1942,6 +2254,26 @@
     byId("close-discovery-button").addEventListener("click", () => mutateRun("close-discovery", "discoveryClosed"));
     byId("retry-load-button").addEventListener("click", () => loadRuns({ preserveSelection: false }));
     byId("new-run-form").addEventListener("submit", startRun);
+    byId("new-run-dialog").addEventListener("close", discardPlan);
+    byId("preview-plan-button").addEventListener("click", previewPlan);
+    byId("discard-plan-button").addEventListener("click", () => {
+      discardPlan();
+      byId("preview-plan-button").focus();
+    });
+    byId("new-run-profile").addEventListener("change", (event) => {
+      byId("new-run-corpus").value = event.target.value === "memory" ? config.defaultCorpusPath || "" : "";
+      byId("new-run-queries").value = "";
+      discardPlan();
+    });
+    byId("new-run-form").addEventListener("input", (event) => {
+      if (event.target.id === "new-run-topic") {
+        discardPlan();
+        return;
+      }
+      newRunError("");
+      if (event.target.id !== "plan-approved") byId("plan-approved").checked = false;
+      updateNewRunControls();
+    });
     byId("retry-discovery-form").addEventListener("submit", retryDiscovery);
     byId("approval-form").addEventListener("submit", (event) => {
       event.preventDefault();
@@ -1969,13 +2301,6 @@
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => closeDialog(button.dataset.closeDialog));
     });
-    byId("new-run-discover").addEventListener("change", (event) => {
-      document.querySelectorAll('input[name="providers"]').forEach((input) => {
-        input.disabled = !event.target.checked;
-      });
-      byId("new-run-max-results").disabled = !event.target.checked;
-      byId("new-run-queries").disabled = !event.target.checked;
-    });
     window.addEventListener("pagehide", () => {
       state.stopped = true;
       clearTimeout(state.jobTimer);
@@ -1986,7 +2311,6 @@
   }
 
   async function initialize() {
-    byId("new-run-corpus").value = config.defaultCorpusPath || "";
     byId("database-path").textContent = config.databasePath || "";
     byId("artifact-root").textContent = config.artifactRoot || "";
     renderProviderOptions();

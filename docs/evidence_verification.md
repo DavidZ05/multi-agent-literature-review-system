@@ -29,6 +29,12 @@ converted to official PDF URLs. The project does not bypass access controls.
 retrieval is hard-scoped to the claim's own citation key. A passage from another
 paper cannot satisfy the result.
 
+For General and Custom reviews, verbatim approved planning constraints
+(questions, inclusion and exclusion criteria, and rubric) are not findings.
+Changing a number in one of those lines removes that exemption. Bibliography
+entries are not evidence for themselves. A draft with no verifiable claims
+cannot pass the full-text gate.
+
 ## Inspect and Repair Evidence
 
 ```bash
@@ -62,6 +68,8 @@ literature-review resume RUN_ID
 
 `accept_risk` requires every blocking result for the claim to be
 `full_text_unavailable`. Other blockers require evidence or a revision.
+When decisions differ across claims, Writer receives only the issues marked
+`require_revision`. The complete verification report stays in the audit trail.
 Every decision is bound to the exact verification fingerprints reviewed; a PDF
 or verifier change leaves the old decision in history but makes it inactive.
 Returning a run to Drafting increments its durable `revision_count` exactly once;

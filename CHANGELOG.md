@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.9.0
+
+### Added
+
+- Versioned Memory, General and Custom profiles with offline plan preview,
+  editable research questions, criteria, queries, headings and review rubric.
+- CLI plan approval, bilingual Workbench plan editing and an Agent timeline.
+- Discovery without a seed corpus, with a nonempty corpus gate before drafting.
+- Profile-aware generation and review, including a protected outline check
+  and traceable inputs from all three reviewers to the Review Synthesizer.
+- Integrity-checked checkpoints for interrupted drafting attempts. Protected
+  roles still execute on replay; an invalid checkpoint invalidates later results.
+
+### Changed
+
+- Separated evidence persistence, HTTP request handling and CLI option parsing
+  into focused modules. Preserved the existing SQLite schema and legacy entry points.
+
 ## 0.8.2
 
 ### Fixed

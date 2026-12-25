@@ -1,13 +1,15 @@
 # Development Status and Roadmap
 
-This document describes the maintained product as of v0.8.2. The original
+This document describes the maintained product as of v0.9.0. The original
 course submission is archived under `docs/course-project/`.
 
 ## Implemented
 
 - Deterministic and optional OpenAI-compatible multi-agent execution.
-- A bundled deterministic review profile for memory-augmented LLM agents, with
-  an explicit scope boundary distinct from domain-neutral discovery and storage.
+- Versioned Memory, General and Custom review profiles and editable local
+  research plans. The same approved plan guides retrieval, writing and review.
+- Per-agent checkpoints for interrupted drafts, with protected gates rechecked
+  and lifecycle events visible in the bilingual Workbench.
 - Persistent SQLite workflow state, checkpoints, resume, cancellation, recovery,
   retention, and reproducible run artifacts.
 - arXiv and Semantic Scholar discovery with durable retries, deduplication,
@@ -47,14 +49,10 @@ course submission is archived under `docs/course-project/`.
 
 ## Next Priorities
 
-1. Introduce a versioned `ReviewProfile` contract for topic, inclusion criteria,
-   required sections, domain rubric, and deterministic writing strategy. Keep
-   the current memory-agent profile as the default and add a topic-general
-   profile only after its citation and quality behavior has regression tests.
-2. Promote the Agent execution journal into independently resumable Agent
-   checkpoints. The journal survives interruption, but an interrupted
-   Drafting attempt restarts the complete Drafting stage from its last workflow
-   checkpoint.
+1. Route evidence gaps to bounded supplemental discovery, with explicit
+   approval for additional queries, a budget, and a stop condition.
+2. Extend the Agent timeline with latency, token usage, and model costs where
+   provider responses support them.
 3. Continue the compatibility-preserving modularization with
    `storage/sqlite.py`, followed by `workbench/server.py` and `cli.py`. Keep thin
    facades at existing import paths and do not change public commands, artifacts,
@@ -72,8 +70,8 @@ course submission is archived under `docs/course-project/`.
 ## Compatibility Rules
 
 - Keep deterministic mode available without model credentials.
-- Do not present discovery topic flexibility as topic-general synthesis until a
-  compatible ReviewProfile controls every writing and review role.
+- Preserve the approved profile across all writing and review roles. Keep
+  metadata-based synthesis distinct from optional source-passage verification.
 - Preserve citation, corpus-approval, checkpoint, and final-verification gates.
 - Treat SQLite migrations and artifact contracts as versioned public behavior.
 - Keep legacy `python3 -m src.memory_review_pipeline` imports and commands working

@@ -7,8 +7,10 @@ AGENT_BACKEND=deterministic
 AGENT_API_MODE=single
 ```
 
-It performs drafting with the bundled memory-agent survey template. Literature
-discovery still uses the network when `--discover` is enabled.
+The review profile controls the topic and outline independently of API
+settings. Without a plan, the original memory template remains the default.
+Plan preview is local. Discovery contacts providers when enabled, and full-text
+mode can fetch PDFs. Model-backed agents receive the approved plan as data.
 
 ## Load Local Environment Variables
 

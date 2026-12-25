@@ -67,6 +67,15 @@ class PlanningHandler:
             "corpus_path": str(context.corpus_path.resolve()),
             "runtime_config": dict(context.runtime_config),
         }
+        outputs = {"inputs/research_request.json": request}
+        profile = context.review_profile
+        if profile is not None:
+            outputs["inputs/research_plan.json"] = profile.to_dict()
+            context.workflow_store.append_event(
+                context.run.run_id, "plan_approved",
+                {"profile": profile.profile, "version": profile.version,
+                 "plan_sha256": profile.fingerprint}, WorkflowStage.PLANNING,
+            )
         return StageResult(
             next_stage=(
                 WorkflowStage.DISCOVERING
@@ -77,7 +86,7 @@ class PlanningHandler:
                     else WorkflowStage.DRAFTING
                 )
             ),
-            output_artifacts={"inputs/research_request.json": request},
+            output_artifacts=outputs,
         )
 
 
@@ -160,6 +169,8 @@ class ApprovalGateHandler:
             context.run.run_id,
             context.corpus_path,
         )
+        if not records:
+            raise StageWaitingError("Approve at least one paper or retry discovery before drafting.")
         return StageResult(
             next_stage=(
                 WorkflowStage.ACQUIRING_DOCUMENTS
@@ -339,7 +350,7 @@ class DraftingHandler:
         def record_agent_event(stage: str, payload: dict[str, Any]) -> None:
             context.workflow_store.append_event(
                 context.run.run_id,
-                "agent_stage_completed",
+                stage if stage.startswith("agent_") else "agent_stage_completed",
                 {**payload, "attempt_id": attempt_id, "agent_stage": stage},
                 WorkflowStage.DRAFTING,
             )
@@ -360,6 +371,17 @@ class DraftingHandler:
                 "runtime_config": self.runtime_config,
                 "run_id": context.run.run_id,
             }
+            if context.review_profile is not None:
+                kwargs["review_profile"] = context.review_profile
+            if _accepts_keyword(self.orchestrator_factory, "checkpoint_dir"):
+                kwargs["checkpoint_dir"] = context.artifact_store.path_for(
+                    context.run.run_id, "agent_checkpoints"
+                )
+                kwargs["checkpoint_context"] = {
+                    "runtime_config": dict(context.runtime_config),
+                    "revision_count": context.run.revision_count,
+                    "corpus_version": context.run.corpus_version,
+                }
             feedback_path = "evidence/revision_feedback.json"
             if context.artifact_store.exists(context.run.run_id, feedback_path):
                 kwargs["initial_review_feedback"] = context.artifact_store.read_json(
@@ -532,7 +554,10 @@ class ClaimVerificationHandler:
             context.run.run_id,
             survey,
             draft_version=candidate_version,
+            review_profile=context.review_profile,
         )
+        if not any(claim.requires_citation for claim in candidate_claims):
+            raise ValueError("no verifiable claims in the survey body; check the draft format")
         latest_claims = tuple(
             claim
             for claim in prior_claims
@@ -554,6 +579,7 @@ class ClaimVerificationHandler:
                     context.run.run_id,
                     survey,
                     draft_version=draft_version,
+                    review_profile=context.review_profile,
                 )
             )
         documents = tuple(
@@ -563,6 +589,8 @@ class ClaimVerificationHandler:
             context.workflow_store.list_evidence_chunks(context.run.run_id)
         )
         verifications = self.verifier.verify(claims, documents, chunks)
+        if not verifications:
+            raise ValueError("no verifiable claims returned by the evidence verifier")
         if not claims_are_reused:
             context.workflow_store.replace_claims(
                 context.run.run_id,
@@ -629,25 +657,24 @@ class EvidenceReviewGateHandler:
             raise ValueError(
                 "risk acceptance is allowed only when cited full text is unavailable"
             )
-        require_revision = any(
-            decisions_by_claim[item.claim_id].action == "require_revision"
+        revision_ids = {
+            item.claim_id
             for item in blocking
-        )
-        if require_revision:
+            if decisions_by_claim[item.claim_id].action == "require_revision"
+        }
+        if revision_ids:
             feedback = context.artifact_store.read_json(
                 context.run.run_id,
                 "evidence/latest_feedback.json",
             )
-            revision_decisions = [
-                decision
-                for decision in decisions_by_claim.values()
-                if decision.action == "require_revision"
-                and decision.claim_id in latest_claim_ids
-            ]
+            issues = [issue for issue in feedback["issues"] if issue["claim_id"] in revision_ids]
+            if {issue["claim_id"] for issue in issues} != revision_ids:
+                raise ValueError("evidence feedback is missing requested claims")
             feedback = {
                 **feedback,
+                "issues": issues,
                 "revision_request_ids": sorted(
-                    decision.decision_id for decision in revision_decisions
+                    decisions_by_claim[claim_id].decision_id for claim_id in revision_ids
                 ),
                 "source_draft_version": latest_version,
             }
@@ -693,6 +720,8 @@ class EvaluationHandler:
             self.runtime_config,
             self.api_client,
         )
+        if context.review_profile is not None:
+            evaluator.review_profile = context.review_profile
         search_report = context.artifact_store.read_json(
             context.run.run_id,
             "final/search_report.json",
@@ -714,6 +743,14 @@ class EvaluationHandler:
             raise TypeError("revision log iterations must be a list")
         evidence_context = _evaluation_evidence_context(context)
         evaluate = evaluator.evaluate
+
+        def record(event: str) -> None:
+            context.workflow_store.append_event(
+                context.run.run_id, event, {"agent_id": "evaluation_reflection"},
+                WorkflowStage.EVALUATING,
+            )
+
+        record("agent_started")
         try:
             if _accepts_keyword(evaluate, "evidence_context"):
                 report = evaluate(
@@ -740,11 +777,16 @@ class EvaluationHandler:
             }
             reflection = evaluator.to_markdown(report)
         except APIClientError as exc:
+            record("agent_failed")
             if exc.retryable:
                 raise RetryableStageError(
                     _api_error_message(exc, retryable=True)
                 ) from exc
             raise RuntimeError(_api_error_message(exc, retryable=False)) from exc
+        except Exception:
+            record("agent_failed")
+            raise
+        record("agent_completed")
         return StageResult(
             next_stage=WorkflowStage.COMPLETED,
             output_artifacts={
