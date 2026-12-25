@@ -9,6 +9,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from src.literature_review.api import prompts
+from src.literature_review.observability import track_agent
 from src.literature_review.plugins import REPLACEABLE_AGENT_ROLES
 from src.literature_review.version import VERSION
 from src.literature_review.workflow.checkpoints import fingerprint_inputs
@@ -52,7 +53,8 @@ class AgentCheckpoints:
             return deepcopy(operation(*deepcopy(args)))
 
         if self.directory is None:
-            return invoke()
+            with track_agent(agent_id):
+                return invoke()
 
         event: dict[str, Any] = {"agent_id": agent_id, "iteration": iteration}
         if agent_id == "review_synthesizer":
@@ -77,25 +79,27 @@ class AgentCheckpoints:
             path = self.directory / f"iteration_{iteration:03d}_{agent_id}.json"
             cached = _load(path, metadata)
             if cached is not None:
-                self.previous = cached["checksum"]
-                self.emit(
-                    "agent_reused",
-                    {**event, "output_fingerprint": cached["output_fingerprint"]},
-                )
-                return cached["output"]
+                with track_agent(agent_id, reused=True):
+                    self.previous = cached["checksum"]
+                    self.emit(
+                        "agent_reused",
+                        {**event, "output_fingerprint": cached["output_fingerprint"]},
+                    )
+                    return cached["output"]
 
         self.emit("agent_started", dict(event))
         try:
-            output = invoke()
-            output_fingerprint = fingerprint_inputs(output)
-            record = {**metadata, "output_fingerprint": output_fingerprint}
-            if path is not None:
-                # A repaired checkpoint must invalidate its suffix even if the
-                # recomputed output is identical and another interruption follows.
-                record["generation"] = uuid4().hex
-            self.previous = fingerprint_inputs(record)
-            if path is not None and _valid_output(agent_id, output):
-                _save(path, {**record, "checksum": self.previous, "output": output})
+            with track_agent(agent_id):
+                output = invoke()
+                output_fingerprint = fingerprint_inputs(output)
+                record = {**metadata, "output_fingerprint": output_fingerprint}
+                if path is not None:
+                    # A repaired checkpoint must invalidate its suffix even if the
+                    # recomputed output is identical and another interruption follows.
+                    record["generation"] = uuid4().hex
+                self.previous = fingerprint_inputs(record)
+                if path is not None and _valid_output(agent_id, output):
+                    _save(path, {**record, "checksum": self.previous, "output": output})
         except BaseException as exc:
             self.emit("agent_failed", {**event, "error_type": type(exc).__name__})
             raise

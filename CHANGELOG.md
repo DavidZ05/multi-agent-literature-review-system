@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.9.1
+
+### Added
+
+- Optional manual and automatic follow-up searches for gaps in the evidence.
+  A research budget limits additional rounds and query volume. New papers
+  always require human approval, even in automatic mode.
+- Persistent query decisions, per-round evidence changes and stop reasons.
+  Interrupted supplemental requests reuse verified results or skip uncertain
+  dispatches instead of issuing the same request again.
+- CLI research progress and decision commands, bilingual Workbench views,
+  and per-agent duration, usage, retry, failure and checkpoint statistics.
+  Optional local pricing provides estimates when token counts are available.
+
+### Compatibility
+
+- Existing commands and runs keep supplemental discovery off. Research
+  rounds use the existing SQLite event journal without a schema migration.
+  Writer revisions and human evidence revision counts remain independent.
+
 ## 0.9.0
 
 ### Added

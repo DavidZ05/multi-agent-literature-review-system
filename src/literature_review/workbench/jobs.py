@@ -20,6 +20,7 @@ from src.literature_review.activity import (
     RunDeletionBusy,
     WorkbenchInstanceGuard,
 )
+from src.literature_review.discovery.budget import ResearchBudget
 from src.literature_review.job_state import ACTIVE_JOB_STATUSES, WorkflowJob
 from src.literature_review.models import (
     ResearchRun,
@@ -32,6 +33,7 @@ from src.literature_review.plugins import build_provider_registry
 from src.literature_review.profiles import ReviewProfile
 from src.literature_review.runtime import (
     build_engine,
+    load_resume_budget,
     load_resume_full_text,
     load_resume_profile,
     load_resume_query_texts,
@@ -46,6 +48,14 @@ from src.literature_review.storage import (
 from src.literature_review.workbench.discovery_service import (
     PendingCandidatesError,
     require_discovery_ready,
+)
+from src.literature_review.workbench.research_service import (
+    EMPTY_SEED,
+    ResearchApprovalRequired,
+    enabled_budget,
+    require_idle,
+    require_initial_discovery,
+    require_research_ready,
 )
 
 
@@ -85,6 +95,13 @@ ResumeSettingsLoader = Callable[
 ResumeQueryLoader = Callable[[LocalArtifactStore, str], tuple[str, ...]]
 ResumeFullTextLoader = Callable[[LocalArtifactStore, str], bool]
 ResumeProfileLoader = Callable[[LocalArtifactStore, str], ReviewProfile | None]
+ResumeBudgetLoader = Callable[[LocalArtifactStore, str], ResearchBudget | None]
+
+
+def request_budget(request: Mapping[str, object]) -> ResearchBudget | None:
+    if "research_budget" not in request:
+        return None
+    return ResearchBudget.from_dict(request["research_budget"])
 
 
 def approved_plan(request: Mapping[str, object]) -> ReviewProfile | None:
@@ -106,6 +123,7 @@ class StartRunRequest:
     max_results: int = 10
     query_texts: tuple[str, ...] = ()
     research_plan: ReviewProfile | None = None
+    research_budget: ResearchBudget | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.topic, str):
@@ -118,6 +136,7 @@ class StartRunRequest:
             raise TypeError("discovery_enabled must be a boolean")
         if not isinstance(self.full_text_enabled, bool):
             raise TypeError("full_text_enabled must be a boolean")
+        budget = enabled_budget(self.research_budget, self.discovery_enabled)
 
         providers = self._normalize_providers(self.providers)
         invalid = [provider for provider in providers if not _PROVIDER_ID.fullmatch(provider)]
@@ -144,6 +163,8 @@ class StartRunRequest:
 
         try:
             corpus_path = self.corpus_path
+            if corpus_path is None and budget is not None:
+                corpus_path = EMPTY_SEED
             if corpus_path is not None:
                 corpus_path = Path(corpus_path).expanduser().resolve()
             if plan is not None:
@@ -157,6 +178,7 @@ class StartRunRequest:
         object.__setattr__(self, "corpus_path", corpus_path)
         object.__setattr__(self, "providers", providers)
         object.__setattr__(self, "query_texts", query_texts)
+        object.__setattr__(self, "research_budget", budget)
 
     @staticmethod
     def _normalize_providers(providers: Iterable[str]) -> tuple[str, ...]:
@@ -304,6 +326,7 @@ class WorkflowJobManager:
         resume_query_loader: ResumeQueryLoader = load_resume_query_texts,
         resume_full_text_loader: ResumeFullTextLoader = load_resume_full_text,
         resume_profile_loader: ResumeProfileLoader = load_resume_profile,
+        resume_budget_loader: ResumeBudgetLoader = load_resume_budget,
         executor: Executor | None = None,
         max_workers: int = 2,
         max_retained_jobs: int = 200,
@@ -320,6 +343,7 @@ class WorkflowJobManager:
         self._resume_query_loader = resume_query_loader
         self._resume_full_text_loader = resume_full_text_loader
         self._resume_profile_loader = resume_profile_loader
+        self._resume_budget_loader = resume_budget_loader
         options = (
             build_provider_registry().options()
             if provider_options is None
@@ -473,6 +497,8 @@ class WorkflowJobManager:
             if request.research_plan is not None:
                 stored_request["research_plan"] = request.research_plan.to_dict()
                 stored_request["plan_approved"] = True
+            if request.research_budget is not None:
+                stored_request["research_budget"] = request.research_budget.to_dict()
             job = self._new_job(
                 "start",
                 command,
@@ -495,19 +521,10 @@ class WorkflowJobManager:
         unknown = set(request.providers) - set(self.provider_names)
         if unknown:
             raise ValueError(f"unknown provider: {sorted(unknown)[0]}")
-        run = self.store.get_run(request.run_id)
-        allowed = (
-            run.status.value == "waiting"
-            and run.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL
-        ) or (
-            run.status.value == "retry_wait"
-            and run.current_stage == WorkflowStage.DISCOVERING
-        )
-        if not allowed:
-            raise ValueError("discovery retry is not available for this run")
-
         reservation = self._activity.reserve_resume(request.run_id)
         try:
+            require_idle(self.store, request.run_id)
+            require_initial_discovery(self.store, self.store.get_run(request.run_id))
             command = self._retry_discovery_command(request)
             job = self._new_job(
                 "discovery_retry",
@@ -546,6 +563,8 @@ class WorkflowJobManager:
         reservation = self._activity.reserve_resume(run_id)
         try:
             run = self.store.get_run(run_id)
+            require_idle(self.store, run_id)
+            require_research_ready(self.store, run)
             if run.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL:
                 require_discovery_ready(self.store, self.artifact_root, run_id)
             command = self._equivalent_command("resume", run_id)
@@ -586,6 +605,8 @@ class WorkflowJobManager:
         kwargs: dict[str, object] = {}
         if request.research_plan is not None:
             kwargs["review_profile"] = request.research_plan
+        if request.research_budget is not None:
+            kwargs["research_budget"] = request.research_budget
         engine = self._engine_builder(
             self.store,
             self.artifact_root,
@@ -599,6 +620,7 @@ class WorkflowJobManager:
         return _start_prepared_run(engine, request, prepared)
 
     def _resume(self, run_id: str) -> ResearchRun:
+        require_research_ready(self.store, self.store.get_run(run_id))
         artifact_store = LocalArtifactStore(self.artifact_root)
         enabled, providers, max_results = self._resume_settings_loader(
             artifact_store,
@@ -607,6 +629,7 @@ class WorkflowJobManager:
         query_texts = self._resume_query_loader(artifact_store, run_id)
         full_text_enabled = self._resume_full_text_loader(artifact_store, run_id)
         profile = self._resume_profile_loader(artifact_store, run_id)
+        budget = enabled_budget(self._resume_budget_loader(artifact_store, run_id), enabled)
         kwargs: dict[str, object] = {
             "discovery_enabled": enabled,
             "providers": providers,
@@ -616,6 +639,8 @@ class WorkflowJobManager:
             kwargs["full_text_enabled"] = True
         if profile is not None:
             kwargs["review_profile"] = profile
+        if budget is not None:
+            kwargs["research_budget"] = budget
         if query_texts:
             kwargs["query_texts"] = query_texts
         engine = self._engine_builder(self.store, self.artifact_root, **kwargs)
@@ -833,6 +858,7 @@ class WorkflowJobManager:
                 max_results=request["max_results"],
                 query_texts=request.get("query_texts", ()),
                 research_plan=approved_plan(request),
+                research_budget=request_budget(request),
             )
             prepared_run_id = str(request["prepared_run_id"])
             try:
@@ -864,6 +890,15 @@ class WorkflowJobManager:
         if job.run_id != run_id:
             raise ValueError("persisted Job run_id does not match its request")
         reservation = self._activity.reserve_resume(run_id)
+        try:
+            return self._recover_run_operation(job, run_id, request), reservation
+        except BaseException:
+            reservation.release()
+            raise
+
+    def _recover_run_operation(
+        self, job: _JobRecord, run_id: str, request: dict[str, Any]
+    ) -> Callable[[], ResearchRun]:
         if job.kind == "resume":
             run = self.store.get_run(run_id)
             # These statuses can be either the reason for Resume or its outcome.
@@ -876,7 +911,12 @@ class WorkflowJobManager:
                 and event.event_type in _RESUME_PROGRESS_EVENTS
                 for event in self.store.list_events(run_id)
             )
-            operation = (
+            try:
+                require_research_ready(self.store, run)
+            except ResearchApprovalRequired:
+                # A crash at the approval gate must never replay past the decision.
+                reached_outcome = True
+            return (
                 (lambda: self.store.get_run(run_id))
                 if reached_outcome or run.status in {
                     RunStatus.COMPLETED,
@@ -884,7 +924,6 @@ class WorkflowJobManager:
                 }
                 else (lambda: self._resume(run_id))
             )
-            return operation, reservation
         if job.kind == "discovery_retry":
             retry_request = RetryDiscoveryRequest(
                 run_id=run_id,
@@ -892,18 +931,15 @@ class WorkflowJobManager:
                 max_results=request["max_results"],
                 query_texts=request.get("query_texts", ()),
             )
-            return (
-                lambda: retry_discovery(
-                    self.store,
-                    self.artifact_root,
-                    run_id,
-                    providers=retry_request.providers,
-                    max_results=retry_request.max_results,
-                    query_texts=retry_request.query_texts,
-                ),
-                reservation,
+            require_initial_discovery(self.store, self.store.get_run(run_id))
+            return lambda: retry_discovery(
+                self.store,
+                self.artifact_root,
+                run_id,
+                providers=retry_request.providers,
+                max_results=retry_request.max_results,
+                query_texts=retry_request.query_texts,
             )
-        reservation.release()
         raise ValueError(f"unsupported recoverable Job kind: {job.kind}")
 
     @staticmethod
@@ -947,6 +983,12 @@ class WorkflowJobManager:
         ]
         if request.discovery_enabled:
             arguments.append("--discover")
+        if request.research_budget is not None:
+            arguments.extend(
+                f"--research-{key.replace('_', '-')}={value}"
+                for key, value in request.research_budget.to_dict().items()
+                if value is not None
+            )
         if request.full_text_enabled:
             arguments.append("--full-text")
         arguments.extend(f"--providers={provider}" for provider in request.providers)

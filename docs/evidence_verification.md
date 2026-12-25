@@ -13,7 +13,10 @@ literature-review start \
 ```
 
 It can be combined with `--discover`. Approved candidates are merged into the
-corpus before document acquisition.
+corpus before document acquisition, including after a
+[supplemental round](discovery.md#supplemental-discovery). A query decision
+cannot approve a paper or accept unavailable-text risk. A missing PDF or a
+conflict alone does not start another literature search.
 
 ```text
 acquiring_documents -> indexing_evidence -> drafting
@@ -72,8 +75,9 @@ When decisions differ across claims, Writer receives only the issues marked
 `require_revision`. The complete verification report stays in the audit trail.
 Every decision is bound to the exact verification fingerprints reviewed; a PDF
 or verifier change leaves the old decision in history but makes it inactive.
-Returning a run to Drafting increments its durable `revision_count` exactly once;
-restarting or resuming the same checkpoint does not inflate the audit count.
+Returning from evidence review to Drafting increments the durable
+`revision_count` exactly once; supplemental rounds do not increment it.
+Restarting or resuming the same checkpoint does not inflate the audit count.
 Final evaluation is deferred until this gate accepts the evidence state. Runs
 waiting for evidence decisions therefore have no stable final evaluation report;
 after acceptance, the report records the claim-verification and human-review

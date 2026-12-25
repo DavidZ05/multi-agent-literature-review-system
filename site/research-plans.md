@@ -3,7 +3,9 @@
 Use a plan to decide what the review should cover before searching. Preview
 is local and deterministic: it does not start a run, call a model, or send
 queries to providers. Plan approval and approval of individual papers are
-separate decisions.
+separate decisions. A [supplemental query proposal](supplemental-discovery.md)
+is scoped to one later search round. Approving it neither edits the initial
+plan nor authorizes any papers.
 
 ## Choose a profile
 
@@ -30,7 +32,9 @@ outline and review criteria.
    The Review Synthesizer entry lists the three reports it received: citation
    audit, domain review and structure review.
    If discovery is enabled, resolve all pending candidates before resuming.
-   Without seed papers, approve at least one candidate or retry discovery.
+   Without seed papers, approve at least one candidate or retry initial discovery.
+6. If you enabled supplemental research, inspect **Research progress**.
+   Manual mode asks about new queries after review. Decide, then resume.
 
 ## CLI
 

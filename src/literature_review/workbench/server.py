@@ -28,8 +28,10 @@ from src.literature_review.workbench.jobs import (
     StartRunRequest,
     WorkflowJobManager,
     approved_plan,
+    request_budget,
 )
 from src.literature_review.workbench.request_validation import APIError as _APIError
+from src.literature_review.workbench.research_service import ResearchApprovalRequired
 from src.literature_review.workbench.service import (
     PendingCandidatesError,
     RunDeletionConflictError,
@@ -216,6 +218,8 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             )
         except EmptyCorpusError as exc:
             self._send_error(409, "empty_corpus", str(exc), run_id=exc.run_id)
+        except ResearchApprovalRequired as exc:
+            self._send_error(409, "research_approval_required", str(exc), run_id=exc.run_id)
         except CandidateDecisionNotAllowedError as exc:
             self._send_error(
                 409,
@@ -336,6 +340,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 "cancel",
                 "close-discovery",
                 "retry-discovery",
+                "research-decision",
                 "evidence-decision",
                 "import-pdf",
                 "export",
@@ -375,17 +380,22 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
     def _start_run(self, body: Mapping[str, object]) -> dict[str, object]:
         required = {"topic", "corpus_path", "discover", "providers", "max_results"}
-        optional = {"queries", "full_text", "research_plan", "plan_approved"}
+        optional = {"queries", "full_text", "research_plan", "plan_approved", "research_budget"}
         if not required <= set(body) or set(body) - required - optional:
             raise _APIError(400, "invalid_request", "Request validation failed.")
         plan = approved_plan(body)
+        budget = request_budget(body)
         corpus = body["corpus_path"]
         queries = body.get("queries", [])
         if not isinstance(corpus, str) or not isinstance(queries, list):
             raise ValueError("invalid corpus_path or queries")
         if not isinstance(body["providers"], list):
             raise ValueError("providers must be a list")
-        if not corpus.strip() and (plan is None or plan.profile == "memory"):
+        if (
+            not corpus.strip()
+            and (plan is None or plan.profile == "memory")
+            and (budget is None or budget.mode == "off")
+        ):
             corpus = self.server.default_corpus_path
         request = StartRunRequest(
             topic=self._string_field(body, "topic"),
@@ -396,6 +406,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             max_results=body["max_results"],  # type: ignore[arg-type]
             query_texts=tuple(queries),
             research_plan=plan,
+            research_budget=budget,
         )
         return self.server.job_manager.submit_start(request)
 
@@ -424,6 +435,13 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         if action == "close-discovery":
             self._require_fields(body, set())
             return 200, self.server.workbench_service.close_discovery(run_id)
+        if action == "research-decision":
+            self._require_fields(body, {"plan_id", "action"})
+            return 200, self.server.workbench_service.decide_research(
+                run_id,
+                plan_id=self._string_field(body, "plan_id"),
+                action=self._string_field(body, "action"),
+            )
         if action == "evidence-decision":
             self._require_fields(body, {"claim_id", "action", "reason"})
             return 200, self.server.workbench_service.decide_evidence(

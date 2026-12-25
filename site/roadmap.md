@@ -1,18 +1,16 @@
 # Roadmap
 
-[v0.9.0](releases/v0.9.0.md) introduces editable research plans, profile-aware
-reviews, an Agent timeline, and resumable agent execution.
+[v0.9.1](releases/v0.9.1.md) adds [bounded supplemental discovery](supplemental-discovery.md)
+and per-agent usage reporting to the editable research plans and resumable
+agent execution introduced in [v0.9.0](releases/v0.9.0.md).
 
 ## Next priorities
 
-1. **Bounded supplemental discovery** for evidence gaps, with human approval,
-   query budgets, and a limit on additional rounds.
-2. **Usage reporting** for call counts, latency, tokens and cost when available.
-3. **Model-backed semantic claim verifier** behind the existing citation-scoped,
+1. **Model-backed semantic claim verifier** behind the existing citation-scoped,
    fail-closed verification contract.
-4. **OCR provenance** for scanned or low-quality PDFs.
-5. **Side-by-side evidence review** with PDF page and passage navigation.
-6. **Platform-neutral activity locking** with Windows coverage.
+2. **OCR provenance** for scanned or low-quality PDFs.
+3. **Side-by-side evidence review** with PDF page and passage navigation.
+4. **Platform-neutral activity locking** with Windows coverage.
 
 ## Compatibility commitments
 

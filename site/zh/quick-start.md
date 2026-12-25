@@ -33,13 +33,36 @@ literature-review-workbench
 literature-review plan --profile general --topic "Retrieval-Augmented Generation" --output rag.json
 ```
 
-检查并编辑 `rag.json` 后运行：
+检查并编辑 `rag.json` 后运行。下面的示例允许最多一轮补充检索，发送补充检索式前需要你确认：
 
 ```bash
-literature-review start --topic "Retrieval-Augmented Generation" --plan rag.json --approve-plan --discover --providers arxiv
+literature-review start --topic "Retrieval-Augmented Generation" \
+  --plan rag.json --approve-plan --discover --providers arxiv \
+  --research-mode manual --research-max-rounds 1
 ```
 
-无种子库时至少批准一篇论文才能继续。任务详情中可查看已批准的研究计划和 Agent 时间线。恢复中断的起草任务时，系统会复用校验通过的结果，重新执行受保护的审核步骤。详见 [v0.9.0 更新说明](../releases/v0.9.0.md)。
+初次检索后，逐篇处理待审批论文，再点击“继续运行”。无种子库时至少批准一篇论文才能起草；没有合适的论文时，可先重试初次检索。任务详情中可查看已批准的研究计划和 Agent 时间线。
+
+## 补充研究与审批
+
+开启检索后，可在新建任务时设置“补充研究”。默认关闭（`off`）。手动（`manual`）和自动（`auto`）都需要 `--discover`，都可以不提供种子库。**自动模式只预先授权补充检索，不会自动批准论文。**
+
+评审后，系统会区分“现有论文未覆盖”和“草稿没有写到”。只有前者可能触发补充检索。打开“研究进度”，查看缺口、每轮检索式、新增候选数、实际入库数和停止原因，或运行：
+
+```bash
+literature-review research-progress RUN_ID
+```
+
+在 `awaiting_research_approval` 阶段，核对本轮检索式，选择“批准检索”或“拒绝检索”。命令行中，用 `pending_plan.plan_id` 的当前值替换 `PLAN_ID`；拒绝时把 `approve` 改为 `decline`。
+
+```bash
+literature-review research-decide RUN_ID --plan-id PLAN_ID --action approve
+literature-review resume RUN_ID
+```
+
+两种决定都只保存记录，需要另点“继续运行”或执行 `resume`。拒绝后用现有语料继续；批准后若出现新候选，须逐篇审批再继续。中断后先刷新进度，已保存的决定无需重复提交。补充计划提出后不能再用 `retry-discovery`。
+
+默认最多补充 2 轮，每轮最多 3 条检索式，每个来源每条最多 10 条结果。每次起草默认最多修改 2 次。补充检索前检查累计活跃时间（默认 30 分钟，不含等待审批时间）和可选的美元费用上限。它们不会中止常规模型调用，也不是账单上限。详见[参数范围与停止原因](../supplemental-discovery.md)。
 
 ## 运行原有记忆研究示例
 
@@ -65,7 +88,7 @@ literature-review cancel RUN_ID
 
 自动检索完成后，逐篇批准、拒绝或暂缓候选论文。批准时填写分类、贡献、标签和理由。合并语料时，系统会用 DOI、arXiv ID 和规范化链接识别重复文献，并沿用种子库已有的引用键。
 
-候选数为零时，恢复筛选检查点也会停在人工审批阶段。确认种子库适合当前主题后，再点击“继续运行”。后台任务完成时，工作台会保留你正在查看的任务和审批表单。
+初次检索候选数为零时，恢复筛选检查点也会停在人工审批阶段。确认种子库适合当前主题后，再点击“继续运行”。后台任务完成时，工作台会保留你正在查看的任务和审批表单。
 
 启用全文核验后，系统会检查论断中的数字与原文是否一致。润色调换比较起止值时，系统会回退并重新核验原稿。详见 [v0.8.2 更新说明](../releases/v0.8.2.md)。
 
@@ -86,10 +109,19 @@ set +a
 literature-review doctor
 ```
 
-不要提交 `.env`，也不要在截图、Issue 或导出的日志中公开密钥。本项目的模型插件不能绕过语料审批、引用门禁和最终验证。
+如需估算费用，在启动前按实际模型名设置每百万输入和输出 token 的美元单价。以下仅为示例：
+
+```bash
+export LITERATURE_REVIEW_PRICING_JSON='{"example-model":{"input":2.5,"output":10}}'
+```
+
+“研究进度”按任务和 Agent 展示用量。缺少定价或 API 用量时，费用未知（`null`），不等于免费。设置 `--research-max-cost-usd` 后，费用未知会阻止下一轮补充检索。
+
+不要提交 `.env`，也不要在截图、Issue 或导出的日志中公开密钥。检索服务会收到检索式，请勿在主题和关键词中填写敏感信息。
 
 ## 继续阅读
 
+- [v0.9.1 更新说明](../releases/v0.9.1.md)
 - [完整工作流](../workflow.md)
 - [可靠性与审计](../reliability.md)
 - [安全边界](../security.md)

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -16,12 +17,16 @@ from src.literature_review.cli import run_workbench
 from src.literature_review.models import (
     CandidatePaper,
     CandidateStatus,
+    ProviderPaper,
+    ProviderSearchResult,
     ResearchRun,
     RunStatus,
     ScreeningRecommendation,
     WorkflowStage,
 )
 from src.literature_review.storage import SQLiteWorkflowStore
+from src.literature_review.providers.arxiv import ArxivProvider
+from src.literature_review.providers.semantic_scholar import SemanticScholarProvider
 from src.literature_review.workbench.server import _DEFAULT_STATIC_ROOT
 
 
@@ -78,6 +83,23 @@ def _seed_capture_data(store: SQLiteWorkflowStore) -> None:
         )
 
 
+def _offline_search(provider, query):
+    papers = ()
+    if "albedo" in query.text.lower():
+        papers = (ProviderPaper(
+            provider=query.provider, provider_id="fixture", title="Albedo in urban heat studies",
+            authors=("A. Sample",), year=2025, venue="Synthetic fixture", abstract="Albedo models",
+            doi="10.1000/albedo", arxiv_id=None, semantic_scholar_id=None,
+            source_url="https://example.test/albedo", open_access_pdf_url=None,
+        ),)
+    return ProviderSearchResult(
+        provider=query.provider, query_id=query.query_id, request_url="https://example.test",
+        papers=papers, raw_body=b"{}", response_headers={},
+    )
+
+
+@patch.object(ArxivProvider, "search", _offline_search)
+@patch.object(SemanticScholarProvider, "search", _offline_search)
 def main() -> int:
     index_template = (_DEFAULT_STATIC_ROOT / "index.html").read_text(encoding="utf-8")
     if "stream-state" not in index_template:

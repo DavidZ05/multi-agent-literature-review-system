@@ -117,6 +117,8 @@ class RuntimeDiagnostics:
             "created": "workflow_planner",
             "planning": "workflow_planner",
             "discovering": "literature_discovery",
+            "supplemental_discovery": "literature_discovery",
+            "awaiting_research_approval": "human_research_approval",
             "screening": "screening_agent",
             "awaiting_corpus_approval": "human_approval",
             "acquiring_documents": "document_acquisition",
@@ -181,7 +183,7 @@ class DiscoveryDiagnostics:
             stage = getattr(event, "stage", None)
             event_type = getattr(event, "event_type", "")
             payload = getattr(event, "payload", {})
-            if getattr(stage, "value", stage) == "discovering":
+            if getattr(stage, "value", stage) in {"discovering", "supplemental_discovery"}:
                 discovery_enabled = True
             if event_type not in {
                 "query_started",
@@ -256,6 +258,7 @@ class DiscoveryDiagnostics:
         if discovery_enabled:
             if run.status == RunStatus.ACTIVE and run.current_stage in {
                 WorkflowStage.DISCOVERING,
+                WorkflowStage.SUPPLEMENTAL_DISCOVERY,
                 WorkflowStage.SCREENING,
             }:
                 issue = "running"

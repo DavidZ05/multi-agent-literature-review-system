@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.literature_review.config import AgentRuntimeConfig
+from src.literature_review.observability import track_api
 from src.literature_review.profiles import ReviewProfile
 
 __all__ = ["AgentBackendError", "RuntimeAwareAgent"]
@@ -55,11 +56,12 @@ class RuntimeAwareAgent:
             )
         if self.review_profile is not None:
             user_payload = {**user_payload, "review_profile": self.review_profile.to_dict()}
-        return self.api_client.complete_json(
-            settings,
-            system_prompt=system_prompt,
-            user_payload=user_payload,
-        )
+        with track_api(self.agent_id, settings.model):
+            return self.api_client.complete_json(
+                settings,
+                system_prompt=system_prompt,
+                user_payload=user_payload,
+            )
 
     def _agent_id_from_class_name(self) -> str:
         name = self.__class__.__name__

@@ -24,8 +24,8 @@ the approved outline, including Abstract and References.
 ## Workbench Service Boundaries
 
 `WorkbenchService` is a compatibility facade used by the HTTP server and CLI.
-It delegates run lifecycle and read models, discovery approval, evidence review,
-and audit export to focused application services. Runtime and discovery
+It delegates run lifecycle and read models, query and corpus decisions,
+evidence review, and audit export to focused application services. Runtime and discovery
 diagnostics are separate from response presentation, while shared command
 rendering keeps equivalent CLI output consistent across services. This split
 does not change HTTP payloads, public imports, activity locking, or artifact
@@ -63,7 +63,7 @@ Automatic discovery is intentionally not fully autonomous. arXiv and Semantic
 Scholar results are normalized, deduplicated, screened, and stored as candidate
 papers. Candidate papers cannot be cited until a human approves them.
 
-The workflow pauses at `awaiting_corpus_approval` in two cases:
+Initial discovery pauses at `awaiting_corpus_approval` in two cases:
 
 1. discovery produced candidate papers that require approve, reject, or defer
    decisions;
@@ -76,7 +76,7 @@ records. Review the proposed corpus before resuming. See the
 [recovery guide](../site/reliability.md) for interrupted screening runs.
 
 The engine writes the next stage and its waiting status in one conditional
-update. Checkpoint replay uses the stored destination to restore both human
+update. Checkpoint replay uses the stored destination to restore human
 gates, including screening checkpoints written by v0.8.1. The screening
 summary distinguishes zero results from pending candidate decisions.
 
@@ -99,7 +99,7 @@ Without seeds, at least one candidate must be approved. Rejecting or deferring
 all candidates does not satisfy this gate. Both the CLI and Workbench block
 continuation with `empty_corpus` and offer a discovery retry.
 
-## Failure Policy
+## Initial Discovery Failure Policy
 
 - All providers fail: the run enters `retry_wait`; resume retries from the last
   valid checkpoint.
@@ -116,12 +116,13 @@ continuation with `empty_corpus` and offer a discovery retry.
 
 Every discovery execution is stored as a separate attempt under the same
 research run. An attempt records its providers, exact queries, maximum results,
-timestamps, failure state, and a retrieval funnel. Successful queries write
-raw responses under `discovery/raw/<provider>/`. The attempt summary is
+timestamps, failure state, and a retrieval funnel. Successful initial queries
+write raw responses under `discovery/raw/<provider>/`. The attempt summary is
 `discovery/attempts/<attempt_id>/summary.json` when screening completes.
 
-Retry is allowed while the run is waiting at corpus approval or waiting to
-retry the original discovery stage. It uses the same per-run execution lock as
+Manual retry is allowed at initial corpus approval or while waiting to
+retry the original discovery stage, not after a supplemental proposal.
+It uses the same per-run execution lock as
 resume and deletion, so two retries cannot mutate one candidate pool at the
 same time. Retry temporarily returns the run to discovery, then restores the
 approval gate. Existing candidates and append-only human decisions are merged,
@@ -159,6 +160,14 @@ flowchart TD
     D -->|domain_review.json| R
     M -->|structure_review.json| R
     R -->|revision_plan.json| O{Orchestrator}
+    O -->|Eligible evidence gap| G{Supplemental mode}
+    G -->|Manual| H{Human query approval}
+    H -->|Decline and resume| S
+    H -->|Approve and resume| B[Check budget and search]
+    G -->|Auto| B
+    B -->|New candidates| C2[Human corpus approval]
+    C2 -->|Decide and resume| A
+    B -->|No candidates or budget exhausted| S
     O -->|Revise with panel feedback| W
     O -->|Release accepted draft| P[Polish]
     O -->|Stalled or exhausted| X[Quality rejection]
@@ -173,6 +182,40 @@ events include the three input hashes under `payload.input_reports`.
 Each role receives a copy of its inputs so a plugin cannot rewrite a previous
 report in place. Human requests to revise unsupported claims stay in Writer's
 feedback across subsequent panel rounds.
+
+## Supplemental Research Loop
+
+The approved profile describes the review. A frozen `ResearchBudget`
+controls the optional loop, and a round's `plan_id` identifies a specific
+proposal within the run. These are distinct inputs. Resume loads the saved
+budget from `inputs/research_request.json`; runs without one stay off.
+The [budget reference](../site/supplemental-discovery.md#set-limits) lists
+defaults and validation bounds. The Writer limit applies to revisions after
+the initial draft in each Drafting execution, not to evidence decisions.
+
+1. Before Polish, the orchestrator can request deterministic gap analysis
+   when there are no unknown or missing citations, unsupported claims or
+   missing sections. Analysis compares approved metadata, draft discussion
+   and review feedback. Only missing evidence can produce a proposal.
+   Analysis is not a fourth report to Review Synthesizer.
+2. A proposal suspends Drafting. Manual mode waits at
+   `awaiting_research_approval`; a decision is journaled under the run lock
+   against the pending ID. Resume after decline returns to Drafting. Resume
+   after approval and auto mode both lead to `supplemental_discovery`.
+3. Check the saved providers, query count, result limit, round number,
+   active time and optional cost before searching. A stopped search without
+   candidates returns to Drafting. New candidates return to
+   `awaiting_corpus_approval`, then follow the usual corpus merge and
+   optional document indexing path. No increase in corpus size ends the loop.
+4. Reassess coverage after new evidence. Stop when no evidence gap or new
+   query remains, two consecutive rounds resolve no evidence gaps, or a
+   limit is reached. Draft acceptance and final verification remain separate.
+
+The event history supplies `research_progress`. Inspect the per-round
+`research/round_N/plan.json`, manual `decision.json` and `search.json`
+when those stages have completed. If a stage was interrupted, check the
+journal before assuming a missing artifact means a query was never sent.
+See [discovery recovery](discovery.md#supplemental-recovery).
 
 ## Full-Text Evidence Path
 

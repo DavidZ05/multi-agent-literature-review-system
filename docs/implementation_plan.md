@@ -1,6 +1,6 @@
 # Development Status and Roadmap
 
-This document describes the maintained product as of v0.9.0. The original
+This document describes the maintained product as of v0.9.1. The original
 course submission is archived under `docs/course-project/`.
 
 ## Implemented
@@ -14,6 +14,11 @@ course submission is archived under `docs/course-project/`.
   retention, and reproducible run artifacts.
 - arXiv and Semantic Scholar discovery with durable retries, deduplication,
   screening, and mandatory human corpus approval.
+- Optional [supplemental discovery](../site/supplemental-discovery.md)
+  for evidence gaps, with manual or automatic query authorization, saved
+  budgets, replay checks and explicit stop reasons. Paper approval stays manual.
+- Run and agent usage reporting for calls, retries, failures, reuse, timing,
+  token counts and [estimated costs](configuration.md#model-pricing-and-usage).
 - A local bilingual Workbench backed by the same services and database as the
   CLI.
 - A thin `WorkbenchService` compatibility facade delegating to focused run,
@@ -49,22 +54,18 @@ course submission is archived under `docs/course-project/`.
 
 ## Next Priorities
 
-1. Route evidence gaps to bounded supplemental discovery, with explicit
-   approval for additional queries, a budget, and a stop condition.
-2. Extend the Agent timeline with latency, token usage, and model costs where
-   provider responses support them.
-3. Continue the compatibility-preserving modularization with
+1. Continue the compatibility-preserving modularization with
    `storage/sqlite.py`, followed by `workbench/server.py` and `cli.py`. Keep thin
    facades at existing import paths and do not change public commands, artifacts,
    database behavior, or plugin contracts.
-4. Add a model-backed semantic claim verifier behind the existing verification
+2. Add a model-backed semantic claim verifier behind the existing verification
    result contract. It must remain citation-scoped and cannot bypass blocking
    statuses or human review.
-5. Add optional OCR for scanned or low-quality PDFs, recording the OCR engine,
+3. Add optional OCR for scanned or low-quality PDFs, recording the OCR engine,
    version, and derived-text provenance in document artifacts.
-6. Improve evidence review with side-by-side PDF page viewing and passage-level
+4. Improve evidence review with side-by-side PDF page viewing and passage-level
    navigation in the Workbench.
-7. Add Windows-compatible activity locking after preserving the current
+5. Add Windows-compatible activity locking after preserving the current
    interruption and concurrency semantics in platform-neutral tests.
 
 ## Compatibility Rules

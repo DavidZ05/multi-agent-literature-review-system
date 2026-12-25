@@ -23,6 +23,7 @@ class DocumentationSiteTests(unittest.TestCase):
             "getting-started.md",
             "research-plans.md",
             "releases/v0.9.0.md",
+            "releases/v0.9.1.md",
             "workflow.md",
             "reliability.md",
             "configuration.md",
@@ -75,7 +76,7 @@ class DocumentationSiteTests(unittest.TestCase):
         self.assertGreater(image.stat().st_size, 50_000)
 
     def test_release_version_is_consistent(self) -> None:
-        expected = "0.9.0"
+        expected = "0.9.1"
         sources = {
             "pyproject.toml": ROOT / "pyproject.toml",
             "package.json": ROOT / "package.json",
@@ -84,7 +85,8 @@ class DocumentationSiteTests(unittest.TestCase):
 
         for label, path in sources.items():
             self.assertIn(expected, path.read_text(encoding="utf-8"), label)
-        self.assertIn("## 0.9.0", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn("## " + expected, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn("v" + expected, (SITE_ROOT / "index.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

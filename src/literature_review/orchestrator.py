@@ -32,6 +32,7 @@ class Orchestrator:
         review_profile: ReviewProfile | None = None,
         checkpoint_dir: Path | None = None,
         checkpoint_context: dict[str, Any] | None = None,
+        assess_research: Callable[..., dict | None] | None = None,
     ) -> None:
         self.corpus_path = corpus_path
         self.output_dir = output_dir
@@ -45,6 +46,7 @@ class Orchestrator:
         self.review_profile = review_profile
         self.checkpoint_dir = checkpoint_dir
         self.checkpoint_context = checkpoint_context
+        self.assess_research = assess_research
         self._agent_types: dict[str, str] = {}
 
         def create(role: str) -> Any:
@@ -189,6 +191,22 @@ class Orchestrator:
                     "blocking_agents": revision_plan["blocking_agents"],
                 }
             )
+            # Suspend before polishing. Never turn a failed citation check into acceptance.
+            if self.assess_research and citation_audit["status"] == "accepted":
+                proposal = self.assess_research(papers, draft, review_report)
+                if proposal:
+                    self._write_json(self.output_dir / "review_report.json", review_report)
+                    return {"status": "research_proposed", "proposal": proposal}
+                writing = [gap["area"] for gap in review_report.get("research_gaps", [])
+                           if gap["kind"] == "writing"]
+                if writing and iteration <= max_revision_loops and review_report["status"] == "accepted":
+                    review_feedback = {
+                        **review_report, **evidence_feedback,
+                        "revision_plan": {**revision_plan, "must_fix": writing},
+                    }
+                    revision_log[-1]["writing_gaps"] = writing
+                    self._emit("revision_requested", {"iteration": iteration, "reason": "writing_gaps"})
+                    continue
             if review_report["status"] == "accepted":
                 self._emit("review_accepted", {"iteration": iteration})
                 break

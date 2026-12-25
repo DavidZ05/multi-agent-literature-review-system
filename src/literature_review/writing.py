@@ -478,6 +478,13 @@ class WriterAgent(RuntimeAwareAgent):
             "Differences in study settings and outcome definitions need checking in "
             "the original sources before any ranking or pooled estimate."
         )
+        if (feedback or {}).get("research_stop_reason") and any(
+            gap.get("kind") == "evidence" for gap in feedback.get("research_gaps", [])
+        ):
+            sections[limits].append(
+                "Some planned questions remain open after the search. The approved corpus "
+                "does not establish that evidence outside this review is absent."
+            )
         if unresolved:
             sections[limits].append(
                 "No matching terms appear in the source descriptions for the following "

@@ -17,6 +17,7 @@ from src.literature_review.api.errors import (
 )
 from src.literature_review.api.validation import parse_json_object, require_json_object
 from src.literature_review.config import AgentAPISettings
+from src.literature_review.observability import APIMeasurement, track_api
 from src.literature_review.version import VERSION
 
 USER_AGENT = f"multi-agent-literature-review-system/{VERSION}"
@@ -63,21 +64,20 @@ class OpenAIChatClient:
         user_payload: dict[str, Any],
     ) -> dict[str, Any]:
         request = self._build_request(settings, system_prompt, user_payload)
-        response = self._open_with_retries(request, settings.timeout_seconds)
-        try:
-            payload = json.loads(response.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise APIResponseError(
-                "API response was not valid JSON.",
-                code="invalid_response_json",
-                retryable=False,
-            ) from exc
-        envelope = require_json_object(
-            payload,
-            code="invalid_response",
-        )
-        content = self._message_content(envelope)
-        return parse_json_object(content)
+        with track_api(settings.agent_id, settings.model) as measurement:
+            response = self._open_with_retries(request, settings.timeout_seconds, measurement)
+            try:
+                payload = json.loads(response.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise APIResponseError(
+                    "API response was not valid JSON.",
+                    code="invalid_response_json",
+                    retryable=False,
+                ) from exc
+            envelope = require_json_object(payload, code="invalid_response")
+            measurement.record_usage(envelope.get("usage"))
+            content = self._message_content(envelope)
+            return parse_json_object(content)
 
     def _build_request(
         self,
@@ -111,9 +111,12 @@ class OpenAIChatClient:
             method="POST",
         )
 
-    def _open_with_retries(self, request: Request, timeout_seconds: int) -> bytes:
+    def _open_with_retries(
+        self, request: Request, timeout_seconds: int, measurement: APIMeasurement
+    ) -> bytes:
         last_error: APIClientError | None = None
         for attempt in range(self.max_attempts):
+            measurement.retries = attempt
             try:
                 with self.opener.open(request, timeout=timeout_seconds) as response:
                     body = response.read(self.max_response_bytes + 1)
@@ -127,8 +130,10 @@ class OpenAIChatClient:
             except HTTPError as exc:
                 last_error = _http_error(exc)
             except URLError as exc:
+                measurement.uncertain_dispatch = True
                 last_error = _url_error(exc)
             except socket.timeout:
+                measurement.uncertain_dispatch = True
                 last_error = APIRequestError(
                     "API request timed out.",
                     code="timeout",

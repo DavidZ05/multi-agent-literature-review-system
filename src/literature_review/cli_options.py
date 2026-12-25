@@ -83,6 +83,14 @@ def _parser() -> argparse.ArgumentParser:
         "--approve-plan", action="store_true", help="approve the supplied research plan"
     )
     start.add_argument("--discover", action="store_true")
+    research = start.add_argument_group("supplemental discovery (requires --discover)")
+    research.add_argument("--research-mode", choices=("off", "manual", "auto"), default="off")
+    research.add_argument("--research-max-rounds", type=int, metavar="1..5")
+    research.add_argument("--research-max-queries", type=int, metavar="1..8")
+    research.add_argument("--research-max-results", type=int, metavar="1..50")
+    research.add_argument("--research-max-revisions", type=int, metavar="0..5")
+    research.add_argument("--research-timeout-minutes", type=int, metavar="1..240")
+    research.add_argument("--research-max-cost-usd", type=float, metavar="USD")
     start.add_argument(
         "--full-text",
         action="store_true",
@@ -141,6 +149,18 @@ def _parser() -> argparse.ArgumentParser:
         help="show saved discovery attempt history",
     )
     attempts.add_argument("run_id")
+
+    progress = commands.add_parser(
+        "research-progress", help="show supplemental rounds, gaps, budget and usage"
+    )
+    progress.add_argument("run_id")
+    decide = commands.add_parser(
+        "research-decide", allow_abbrev=False,
+        help="record a supplemental plan decision; resume separately",
+    )
+    decide.add_argument("run_id")
+    decide.add_argument("--plan-id", required=True)
+    decide.add_argument("--action", choices=("approve", "decline"), required=True)
 
     documents = commands.add_parser("documents", help="list full-text document state")
     documents.add_argument("run_id")

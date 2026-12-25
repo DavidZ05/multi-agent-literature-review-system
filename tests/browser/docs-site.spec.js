@@ -25,6 +25,17 @@ test("renders the public documentation without responsive overflow", async ({ pa
   }
 });
 
+test("v0.9.1 links to the supplemental research guide", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".lr-release")).toContainText("v0.9.1");
+  await page.goto("/releases/v0.9.1/");
+  await expect(page.locator("article h1")).toContainText("v0.9.1");
+  await page.locator("article a[href*='supplemental-discovery']").first().click();
+  await expect(page).toHaveURL(/\/supplemental-discovery\/$/);
+  await expect(page.locator("article h1")).toContainText("Supplemental discovery");
+  await expect(page.locator("article")).toContainText("research-decide");
+});
+
 test("keeps the Chinese quick start reachable from navigation", async ({ page }) => {
   await page.goto("/zh/quick-start/");
 

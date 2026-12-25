@@ -18,7 +18,7 @@ multi-agent drafting, citation verification, and reproducible audit export.
 [View on GitHub](https://github.com/DavidZ05/multi-agent-literature-review-system){ .md-button }
 </div>
 
-<p class="lr-release">Current release: <strong>v0.9.0</strong> · Python 3.11–3.12 · macOS and Linux</p>
+<p class="lr-release">Current release: <strong>v0.9.1</strong> · Python 3.11–3.12 · macOS and Linux</p>
 </div>
 
 <figure class="lr-workbench-shot">
@@ -28,9 +28,11 @@ multi-agent drafting, citation verification, and reproducible audit export.
 
 ## Research workflow, not a chat transcript
 
-The system keeps decisions visible. Literature candidates must be approved
-before Writer can cite them, review feedback returns to Writer through a bounded
-revision loop, and final verification runs after polishing.
+In [v0.9.1](releases/v0.9.1.md), an evidence gap can trigger a
+[supplemental search](supplemental-discovery.md). Review the proposed queries
+yourself or let the workflow send them within limits you set. In either mode,
+you decide which papers Writer can cite. Follow each round and its usage in
+**Research progress**.
 
 <div class="lr-principles" markdown>
 <div markdown>

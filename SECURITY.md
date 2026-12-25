@@ -12,8 +12,22 @@ Security fixes are accepted for the latest public version.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.9.0   | Yes       |
-| <= 0.8.2 | No       |
+| 0.9.1   | Yes       |
+| <= 0.9.0 | No       |
+
+## Supplemental discovery and usage
+
+Supplemental discovery is off by default. Manual mode requires approval of
+each new query plan. Auto mode permits additional provider requests using
+the approved topic and search terms. Neither mode approves papers. Avoid
+including confidential material in research plans, especially keywords.
+Query text, decisions, provider responses and usage summaries are research
+data. Inspect them before sharing an audit archive.
+
+Token pricing is supplied locally, not verified against invoices. The cost
+limit is an admission check for additional searches, not a hard billing cap.
+Missing usage or pricing blocks further capped rounds. Configure account
+limits with your provider to control total spend.
 
 ## Intended Deployment
 

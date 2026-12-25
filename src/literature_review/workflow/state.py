@@ -32,10 +32,18 @@ ALLOWED_TRANSITIONS: dict[WorkflowStage, frozenset[WorkflowStage]] = {
     WorkflowStage.INDEXING_EVIDENCE: frozenset({WorkflowStage.DRAFTING}),
     WorkflowStage.DRAFTING: frozenset(
         {
+            WorkflowStage.AWAITING_RESEARCH_APPROVAL,
+            WorkflowStage.SUPPLEMENTAL_DISCOVERY,
             WorkflowStage.REVIEWING,
             WorkflowStage.CLAIM_VERIFICATION,
             WorkflowStage.COMPLETED,
         }
+    ),
+    WorkflowStage.AWAITING_RESEARCH_APPROVAL: frozenset(
+        {WorkflowStage.SUPPLEMENTAL_DISCOVERY, WorkflowStage.DRAFTING}
+    ),
+    WorkflowStage.SUPPLEMENTAL_DISCOVERY: frozenset(
+        {WorkflowStage.AWAITING_CORPUS_APPROVAL, WorkflowStage.DRAFTING}
     ),
     WorkflowStage.REVIEWING: frozenset(
         {WorkflowStage.REVISING, WorkflowStage.POLISHING}

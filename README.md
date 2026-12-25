@@ -48,20 +48,14 @@ literature-review-workbench
 .review-workflow/artifacts/
 ```
 
-Only one Workbench backend may own a database at a time. A second launch exits
-with a clear error instead of changing the live instance's durable Job state.
-
-Review the plan and Agent timeline in the run detail. Checkpoints let
-interrupted drafts reuse verified upstream work. The Workbench also handles
-paper and evidence decisions, PDF imports, exports, and terminal-run deletion.
-See [recovery behavior](site/reliability.md).
+Only one Workbench backend may own a database at a time. Inspect **Research
+progress** for rounds, gaps and usage per agent. The Agent timeline shows
+which results were reused [after interruption](site/reliability.md).
 
 Custom paths precede the subcommand:
 
 ```bash
-literature-review \
-  --db /path/to/workflow.db \
-  --artifacts /path/to/artifacts \
+literature-review --db /path/to/workflow.db --artifacts /path/to/artifacts \
   ui --port 8766 --no-browser
 ```
 
@@ -90,11 +84,7 @@ literature-review delete RUN_ID
 checkpoint only when its input fingerprint and artifact hashes still match.
 Deletion is permanent and is restricted to terminal runs.
 
-The legacy entrypoint remains available:
-
-```bash
-python3 -m src.memory_review_pipeline
-```
+The legacy entrypoint remains available: `python3 -m src.memory_review_pipeline`.
 
 ## Deterministic and API Modes
 
@@ -153,7 +143,7 @@ New papers are normalized, deduplicated, screened, and held at
 `awaiting_corpus_approval`. They cannot be cited until a human approves them.
 A decision records the exact candidate snapshot and fingerprint reviewed;
 material metadata changes discovered later require a new decision.
-Duplicate approvals retain the seed key. Zero candidates still require review.
+Matches retain the seed key. Even zero initial candidates require review.
 
 ```bash
 literature-review candidates RUN_ID --status pending
@@ -168,6 +158,25 @@ arXiv needs no key. Semantic Scholar supports limited anonymous use; configure
 `SEMANTIC_SCHOLAR_API_KEY` for steadier quota. See
 [Literature Discovery and Approval](docs/discovery.md) for approval, rejection,
 deferral, exact queries, retries, and failure behavior.
+
+### Supplemental discovery
+
+In [v0.9.1](site/releases/v0.9.1.md), add `--research-mode manual` to a
+`start --discover` command to review proposed queries for evidence gaps.
+`auto` authorizes queries only; `off` is the default. Both active modes allow
+seedless starts. New papers always need human approval before citation.
+
+```bash
+literature-review research-progress RUN_ID
+# At awaiting_research_approval, use pending_plan.plan_id and choose approve or decline.
+literature-review research-decide RUN_ID --plan-id PLAN_ID --action approve
+literature-review resume RUN_ID
+```
+
+Saving a decision does not start a job. Resume separately. The workflow checks
+[active time and cost limits](site/supplemental-discovery.md) before supplemental
+searches, not during ordinary calls. Unknown API usage or
+[pricing](docs/configuration.md#model-pricing-and-usage) blocks additional rounds when capped.
 
 ## Full-Text Evidence Verification
 
@@ -219,12 +228,7 @@ verification passes. See [Workflow Design](docs/workflow_design.md) and [Securit
 
 ## Plugins
 
-Inspect installed provider and agent plugins:
-
-```bash
-literature-review plugins
-literature-review doctor
-```
+Inspect installed plugins with `literature-review plugins` and `literature-review doctor`.
 
 Plugins use standard Python entry points. Provider plugins extend discovery;
 agent plugins may replace generative roles. Protected Search, Citation Auditor,
@@ -239,11 +243,6 @@ examples.
 - [Public Documentation Website](https://davidz05.github.io/multi-agent-literature-review-system/)
 - [中文快速开始](https://davidz05.github.io/multi-agent-literature-review-system/zh/quick-start/)
 - [Documentation Map](docs/README.md)
-- [Runtime Configuration](docs/configuration.md)
-- [Literature Discovery and Approval](docs/discovery.md)
-- [Full-Text Evidence Verification](docs/evidence_verification.md)
-- [Workflow Design](docs/workflow_design.md)
-- [Plugin Development](docs/plugin_development.md)
 - [Development Status and Roadmap](docs/implementation_plan.md)
 - [Security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
@@ -261,6 +260,7 @@ src/literature_review/        canonical package
   profiles/ and planning/     review contracts and local planning
   documents/                  PDF acquisition and parsing
   discovery/                  search, normalization, screening, approval
+  observability/              run timing and per-agent usage
   plugins/                    provider and agent registries
   storage/                    artifacts and SQLite persistence
   verification/               claims, retrieval, evidence decisions
@@ -269,15 +269,12 @@ src/literature_review/        canonical package
 tests/                        unit, integration, and browser tests
 ```
 
-`src/memory_review_pipeline.py` and `WorkbenchService` are compatibility facades;
-the implementation is split into focused package modules.
-
 ## Troubleshooting
 
 - `configuration_error`: validate `.env` with `literature-review doctor`.
 - `retry_wait`: inspect events and resume after the provider becomes available.
-- No candidates: adjust exact queries, increase `--max-results`, or retry one
-  provider at a time.
+- No initial candidates: adjust queries or retry one provider at a time.
+- Supplemental search stopped: check `stop_reason` in `research-progress RUN_ID`.
 - Workbench does not open: run `literature-review ui --no-browser` and open the
   printed loopback URL.
 - `awaiting_evidence_review`: inspect evidence, import a PDF, or record a human

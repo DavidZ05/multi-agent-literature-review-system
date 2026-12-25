@@ -10,11 +10,13 @@
 - [`../README.md`](../README.md): installation, CLI, Workbench, API, discovery,
   evidence verification, plugins, and troubleshooting.
 - [`configuration.md`](configuration.md): deterministic/API modes, per-agent
-  profiles, provider credentials, and environment loading.
+  profiles, model pricing, provider credentials, and environment loading.
 - [Research plans](../site/research-plans.md): profile selection, preview,
   approval, and starting a review without seed papers.
-- [`discovery.md`](discovery.md): queries, candidate approval, durable retries,
-  failure behavior, and current topic scope.
+- [Supplemental discovery](../site/supplemental-discovery.md): modes, limits,
+  query approval, usage and stop reasons in [v0.9.1](../site/releases/v0.9.1.md).
+- [`discovery.md`](discovery.md): candidate approval, initial retries,
+  Workbench JSON, supplemental recovery and topic scope.
 - [`evidence_verification.md`](evidence_verification.md): PDF acquisition,
   claim evidence decisions, document replacement, and audit export.
 - [`workflow_design.md`](workflow_design.md): current workflow semantics,

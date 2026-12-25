@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from src.literature_review.api import OpenAIChatClient
 from src.literature_review.config import AgentRuntimeConfig
+from src.literature_review.discovery.budget import ResearchBudget
 from src.literature_review.discovery import (
     AllProvidersFailedError,
     ApprovalService,
@@ -32,6 +33,7 @@ from src.literature_review.storage import (
     SQLiteWorkflowStore,
 )
 from src.literature_review.workflow.engine import verify_approved_plan
+from src.literature_review.workflow.research_stages import SupplementalDiscovery, review_queries
 from src.literature_review.workflow import (
     ApprovalGateHandler,
     ClaimVerificationHandler,
@@ -56,11 +58,15 @@ def build_engine(
     max_results: int = 10,
     query_texts: tuple[str, ...] = (),
     review_profile: ReviewProfile | None = None,
+    research_budget: ResearchBudget | None = None,
     api_client: Any | None = None,
     provider_registry: ProviderRegistry | None = None,
     agent_factory: AgentFactory | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> PersistentWorkflowEngine:
+    providers = tuple(dict.fromkeys(providers))
+    if research_budget and research_budget.mode != "off" and not discovery_enabled:
+        raise ValueError("supplemental research requires discovery")
     if review_profile and discovery_enabled:
         if query_texts and query_texts != review_profile.queries:
             raise ValueError("discovery queries must match the approved research plan")
@@ -114,6 +120,10 @@ def build_engine(
             for provider_id in providers
         }
         approval = ApprovalService(store)
+        if research_budget and research_budget.mode != "off":
+            workflow_config["research_budget"] = research_budget.to_dict()
+            handlers[WorkflowStage.AWAITING_RESEARCH_APPROVAL] = review_queries
+            handlers[WorkflowStage.SUPPLEMENTAL_DISCOVERY] = SupplementalDiscovery(provider_instances)
         handlers.update(
             {
                 WorkflowStage.DISCOVERING: DiscoveryHandler(
@@ -151,6 +161,18 @@ def build_engine(
         handlers,
         runtime_config=workflow_config,
     )
+
+
+def load_resume_budget(artifact_store: LocalArtifactStore, run_id: str) -> ResearchBudget | None:
+    if not artifact_store.exists(run_id, "inputs/research_request.json"):
+        return None
+    request = artifact_store.read_json(run_id, "inputs/research_request.json")
+    if not isinstance(request, dict) or not isinstance(request.get("runtime_config", {}), dict):
+        raise ValueError("invalid saved research request")
+    config = request.get("runtime_config", {})
+    if "research_budget" not in config:
+        return None
+    return ResearchBudget.from_dict(config["research_budget"])
 
 
 def load_resume_profile(
@@ -281,6 +303,8 @@ def retry_discovery(
     )
 
     previous = store.get_run(run_id)
+    if any(event.event_type == "research_proposed" for event in store.list_events(run_id)):
+        raise ValueError("manual retries are unavailable during supplemental research")
     allowed = (
         previous.status == RunStatus.WAITING
         and previous.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL
@@ -408,6 +432,7 @@ __all__ = [
     "build_engine",
     "load_resume_query_texts",
     "load_resume_profile",
+    "load_resume_budget",
     "load_resume_full_text",
     "load_resume_settings",
     "retry_discovery",

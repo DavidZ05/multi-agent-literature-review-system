@@ -34,6 +34,31 @@ preserving the same artifacts and protected verification roles.
     `.env` is ignored by Git. Never put real credentials in Markdown, source
     files, screenshots, Issues, or audit bundles.
 
+## Model pricing
+
+To estimate model costs, set `LITERATURE_REVIEW_PRICING_JSON` before
+launching the CLI or Workbench. Replace the example model name and rates
+with your own. Prices are **USD per million tokens**, not per request.
+
+```bash
+export LITERATURE_REVIEW_PRICING_JSON='{"example-model":{"input":2.5,"output":10}}'
+```
+
+Use the exact configured model name for each model, including per-agent
+overrides. Both rates must be finite, nonnegative JSON numbers. With the
+illustrative rates above, 100 input and 25 output tokens cost an estimated
+USD 0.0005. No prices are fetched automatically.
+
+Read **Research progress** or run `literature-review research-progress RUN_ID`.
+Missing prices can leave token counts visible but cost unknown (`null`).
+Missing API usage also makes total cost unknown. With
+`--research-max-cost-usd` set, that prevents another supplemental round.
+This cap does not stop ordinary model calls. Set an account-level limit
+with your provider if you need a billing safeguard.
+
+See [search limits](supplemental-discovery.md#set-limits) for the separate
+active-time threshold. It does not replace a model request timeout.
+
 ## Literature providers
 
 arXiv requires no API key and is conservatively throttled. Semantic Scholar can

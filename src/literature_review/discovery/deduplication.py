@@ -25,12 +25,13 @@ class AmbiguousMatch:
     reason: str
 
 
+def author_surname(author: str) -> str | None:
+    tokens = normalize_author(author).replace(",", " ").split()
+    return tokens[-1].lower() if tokens else None
+
+
 def _author_surnames(authors: tuple[str, ...]) -> set[str]:
-    return {
-        normalize_author(author).replace(",", " ").split()[-1].lower()
-        for author in authors
-        if normalize_author(author)
-    }
+    return {surname for author in authors if (surname := author_surname(author))}
 
 
 def _identity(candidate: CandidatePaper, paper: ProviderPaper) -> bool:
@@ -159,4 +160,4 @@ def deduplicate_papers(
     return candidates, ambiguous
 
 
-__all__ = ["AmbiguousMatch", "deduplicate_papers"]
+__all__ = ["AmbiguousMatch", "author_surname", "deduplicate_papers"]

@@ -4,6 +4,7 @@
 
 | Gate | What it checks |
 | --- | --- |
+| Supplemental query approval | In manual mode, whether the user authorized this round's query set |
 | Corpus approval | Which discovered papers the user approved for inclusion alongside the seed corpus |
 | Citation-key validation | Whether each key belongs to the approved corpus |
 | Writer revision loop | Blocking feedback, repeated drafts and revision limits |
@@ -15,6 +16,19 @@
 Each run stores versioned drafts, reviewer reports, revision instructions,
 evaluation results, events, manifests, and final exports. Agent execution
 journals preserve attempts even when an execution is interrupted.
+
+## Usage and timing
+
+Open **Research progress** or use `literature-review research-progress RUN_ID`.
+The run totals separate active execution (`active_ms`) from time waiting for
+decisions, pauses or retries (`waiting_ms`). Agent rows include duration,
+logical calls, retries, failures, checkpoint reuse, input and output tokens
+and estimated USD cost. Reusing a checkpoint is not another call. A call
+that succeeds after a retry counts as one call and one retry, not a failure.
+
+An interrupted API call can leave usage unknown. A `null` total is not
+zero and cannot establish remaining credit. Check
+[pricing](configuration.md#model-pricing) and the provider's usage report.
 
 ## Full-text evidence verification
 
@@ -38,7 +52,7 @@ Inspect interrupted jobs in the event history before continuing.
 
 - Queued Resume jobs can run after restart. Check the run stage for new
   decisions that need your attention.
-- Replaying screening restores the approval wait even with zero candidates.
+- Replaying initial screening restores the approval wait even with zero candidates.
   With seeds, resume when you are ready to use them. Without seeds, retry
   discovery and approve at least one paper before resuming.
 - Interrupted PDF indexing checks the source checksum before rebuilding
@@ -47,6 +61,24 @@ Inspect interrupted jobs in the event history before continuing.
   If a refresh fails, you can keep editing the candidate draft. Decision
   buttons are disabled until the data refreshes successfully.
   Submit your decisions before closing or reloading the browser.
+
+### Supplemental rounds
+
+1. Check `literature-review status RUN_ID` and
+   `literature-review research-progress RUN_ID`. If
+   `pending_plan` is present, decide on that exact ID before resuming. If
+   an earlier request lost its response, refresh first. An approved or
+   declined round with no pending proposal needs **Resume**, not a repeat
+   decision. A stale ID cannot authorize the current search.
+2. Resume an interrupted search with the same run ID. For each provider
+   and query in that proposal, replay can reuse a verified saved response.
+   A failed, uncertain or invalid response is skipped rather than sent
+   again. Check `literature-review events RUN_ID` for
+   `supplemental_query_reused` and `supplemental_query_skipped`.
+3. Resolve new candidates at the corpus gate. Manual `retry-discovery`
+   is for initial discovery only. If no new papers join the corpus, inspect
+   the [stop reason](supplemental-discovery.md#read-the-result) and remaining
+   gaps. Start a new run to change the budget or plan.
 
 ## Duplicate sources
 

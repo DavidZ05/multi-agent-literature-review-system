@@ -8,6 +8,44 @@
       exportRun: "Export audit ZIP", resumeRun: "Resume", closeDiscovery: "Close discovery",
       cancelRun: "Cancel run", deleteRun: "Delete run", newRun: "New discovery run",
       researchRuns: "Research runs",
+      runViews: "Run views", literature: "Literature", researchProgress: "Research progress", results: "Results",
+      noPlan: "No saved plan is available for this run.", noProgress: "No research progress recorded.",
+      survey: "Survey", noSurvey: "The survey is not available yet.",
+      researchMode: "Supplemental research", researchBudget: "Supplemental research budget",
+      mode_off: "Off", mode_manual: "Manual: ask before each search round",
+      mode_auto: "Auto: preauthorize searches only",
+      max_rounds: "Max rounds", max_queries: "Queries per round", max_results: "Results per query",
+      max_revisions: "Max revisions", timeout_minutes: "Timeout (minutes)", max_cost_usd: "Cost cap (USD)",
+      noCap: "No cap", costHint: "The optional cap applies only to supplemental rounds. Unknown API pricing or usage blocks further rounds when capped.",
+      invalidCost: "Enter a positive USD amount or leave the cap blank.",
+      awaiting_research_approval: "Research approval", supplemental_discovery: "Supplemental discovery",
+      awaiting_corpus_approval: "Corpus approval", awaiting_evidence_review: "Evidence review",
+      created: "Created", planning: "Planning", discovering: "Discovering",
+      acquiring_documents: "PDF acquisition", indexing_evidence: "Evidence indexing", claim_verification: "Claim verification",
+      executor_human_research_approval: "Research approval", executor_supplemental_discovery: "Supplemental discovery",
+      researchApproval: "Review search plan · Round {number}", approveResearch: "Approve search",
+      declineResearch: "Decline", decisionHint: "Saving a decision does not start a job.",
+      researchApproved: "Search approved. Select Resume to run the search.",
+      researchDeclined: "Search declined. Select Resume to continue without searching.",
+      researchConflict: "Your decision was not applied. Saved decision: {status}. Reload and review Research progress before resuming.",
+      researchUnknown: "Cannot verify the saved decision for this plan. Reload and check Research progress before resuming.",
+      reviewSupplement: "Review the supplemental candidates before continuing. Discovery retry is unavailable.",
+      researchChanged: "The plan changed. Review the current search plan before deciding.",
+      researchUnconfirmed: "The plan is still pending. Check its details before deciding again.",
+      research_approval_required: "Approve or decline the search plan before resuming.",
+      rounds: "Supplemental rounds", roundNumber: "Round {number}", noRounds: "No supplemental rounds yet.",
+      roundCounts: "{candidates} candidates added · {papers} papers added",
+      gaps: "Target gaps", resolvedGaps: "Resolved gaps", currentGaps: "Open gaps", noGaps: "No open gaps recorded.",
+      gap_evidence: "Evidence", gap_writing: "Writing", gap_full_text: "Full text", gap_conflict: "Conflict",
+      declined: "Declined", searching: "Searching", screening: "Screening", stopped: "Stopped",
+      stopReason: "Stop reason", stop_declined: "Search declined", stop_no_new_evidence: "No new evidence",
+      stop_gaps_resolved: "Gaps resolved", stop_no_new_queries: "No new queries",
+      stop_provider_failure: "Provider failure", stop_round_limit: "Round limit reached",
+      stop_no_improvement: "No improvement", stop_timeout: "Time limit reached",
+      stop_cost_limit: "Cost cap reached", stop_cost_unknown: "API cost unknown under the cap",
+      usage: "Run usage", agentUsage: "Usage by agent", active_ms: "Active time", waiting_ms: "Waiting time",
+      calls: "Calls", retries: "Retries", failures: "Failures", reused: "Reused", duration_ms: "Duration",
+      input_tokens: "Input tokens", output_tokens: "Output tokens", cost_usd: "Cost (USD)",
       localStorage: "Local storage", database: "Database", artifacts: "Artifacts",
       liveUpdates: "Live updates", streamConnected: "Connected", streamReconnecting: "Reconnecting",
       runtimeBackend: "Backend", runtimeModel: "Model",
@@ -150,7 +188,7 @@
       loadFailed: "Could not load the workbench.", requestFailed: "The request failed.",
       forbidden: "Mutation access was denied.", invalid_request: "Check the submitted fields.",
       invalid_json: "The server returned invalid data.", not_found: "The requested item was not found.",
-      pending_candidates: "Resolve all pending candidates before closing discovery.",
+      pending_candidates: "Review all pending candidates in Literature before resuming or closing discovery.",
       approval_not_allowed: "Candidate decisions are only allowed while the run is waiting for corpus approval.",
       duplicate_resume_job: "A resume job is already active for this run.",
       run_busy: "This run is still executing. Wait for it to stop before deleting it.",
@@ -168,6 +206,43 @@
       exportRun: "导出审计 ZIP", resumeRun: "继续运行", closeDiscovery: "关闭检索",
       cancelRun: "取消运行", deleteRun: "删除运行", newRun: "新建文献检索",
       researchRuns: "研究任务",
+      runViews: "任务视图", literature: "文献", researchProgress: "研究进度", results: "研究结果",
+      noPlan: "此任务没有可查看的研究计划。", noProgress: "暂无研究进度记录。",
+      survey: "综述", noSurvey: "暂无可查看的综述。",
+      researchMode: "补充研究", researchBudget: "补充研究预算",
+      mode_off: "关闭", mode_manual: "手动：每轮检索前询问", mode_auto: "自动：仅预先授权检索",
+      max_rounds: "最多轮数", max_queries: "每轮最多检索式", max_results: "每条最多结果",
+      max_revisions: "最多修订次数", timeout_minutes: "超时（分钟）", max_cost_usd: "费用上限（美元）",
+      noCap: "不设上限", costHint: "费用上限仅适用于补充轮次。设置上限后，若 API 定价或用量未知，将不再启动下一轮。",
+      invalidCost: "请输入大于零的美元金额，或留空不设上限。",
+      awaiting_research_approval: "补充检索审批", supplemental_discovery: "补充检索",
+      awaiting_corpus_approval: "语料审批", awaiting_evidence_review: "证据审查",
+      created: "已创建", planning: "规划中", discovering: "检索中",
+      acquiring_documents: "获取 PDF", indexing_evidence: "建立证据索引", claim_verification: "核验论断",
+      executor_human_research_approval: "补充检索审批", executor_supplemental_discovery: "补充检索",
+      researchApproval: "审批补充检索计划 · 第 {number} 轮", approveResearch: "批准检索",
+      declineResearch: "拒绝检索", decisionHint: "保存决定后不会自动运行。",
+      researchApproved: "已批准补充检索。点击“继续运行”执行检索。",
+      researchDeclined: "已拒绝补充检索。点击“继续运行”跳过检索。",
+      researchConflict: "你的决定未生效。已保存的决定：{status}。请刷新页面并核对“研究进度”后再继续运行。",
+      researchUnknown: "无法确认此计划的审批结果。请刷新页面并核对“研究进度”后再继续运行。",
+      reviewSupplement: "请先审批补充检索的候选文献。当前不可重新检索。",
+      researchChanged: "计划已变更，请核对当前检索计划后再做决定。",
+      researchUnconfirmed: "计划仍待审批，请核对详情后再做决定。",
+      research_approval_required: "请先批准或拒绝补充检索计划，再继续运行。",
+      rounds: "补充轮次", roundNumber: "第 {number} 轮", noRounds: "暂无补充轮次。",
+      roundCounts: "新增候选 {candidates} 篇 · 新增论文 {papers} 篇",
+      gaps: "目标缺口", resolvedGaps: "已解决的缺口", currentGaps: "待解决的缺口", noGaps: "暂无待解决的缺口。",
+      gap_evidence: "证据", gap_writing: "写作", gap_full_text: "全文", gap_conflict: "冲突",
+      declined: "已拒绝", searching: "检索中", screening: "筛选中", stopped: "已停止",
+      stopReason: "停止原因", stop_declined: "已拒绝检索", stop_no_new_evidence: "没有新证据",
+      stop_gaps_resolved: "缺口已解决", stop_no_new_queries: "没有新检索式",
+      stop_provider_failure: "检索平台故障", stop_round_limit: "已达轮次上限",
+      stop_no_improvement: "未见改进", stop_timeout: "已达时间上限",
+      stop_cost_limit: "已达费用上限", stop_cost_unknown: "已设上限，API 费用未知",
+      usage: "任务用量", agentUsage: "各 Agent 用量", active_ms: "运行时间", waiting_ms: "等待时间",
+      calls: "调用", retries: "重试", failures: "失败", reused: "复用", duration_ms: "耗时",
+      input_tokens: "输入词元", output_tokens: "输出词元", cost_usd: "费用（美元）",
       localStorage: "本地存储", database: "数据库", artifacts: "产物目录",
       liveUpdates: "实时更新", streamConnected: "已连接", streamReconnecting: "正在重连",
       runtimeBackend: "后端", runtimeModel: "模型",
@@ -310,7 +385,7 @@
       loadFailed: "无法加载工作台。", requestFailed: "请求失败。",
       forbidden: "没有修改权限。", invalid_request: "请检查提交字段。",
       invalid_json: "服务器返回了无效数据。", not_found: "找不到所请求的项目。",
-      pending_candidates: "关闭检索前，请处理全部待审批论文。",
+      pending_candidates: "继续运行或关闭检索前，请在“文献”中处理全部待审批论文。",
       approval_not_allowed: "仅可在任务等待语料审批时处理候选论文。",
       duplicate_resume_job: "此运行已有继续任务正在执行。",
       run_busy: "此运行仍在执行。请等待执行停止后再删除。",
@@ -340,6 +415,7 @@
     resume: "/resume",
     cancel: "/cancel",
     closeDiscovery: "/close-discovery",
+    researchDecision: "/research-decision",
     retryDiscovery: "/retry-discovery"
   });
   const runStatuses = Object.freeze([
@@ -352,10 +428,12 @@
     language: storedLanguage() || browserLanguage(),
     runs: [],
     detail: null,
+    view: "literature",
     planPreview: null,
     planRequest: null,
     candidates: [],
     selectedRunId: storedSelectedRunId(),
+    submittedResearch: null,
     selectedCandidateId: null,
     selectedClaimId: null,
     filter: "pending",
@@ -395,7 +473,8 @@
     ["created", "planning"],
     ["discovering", "screening"],
     ["awaiting_corpus_approval", "acquiring_documents", "indexing_evidence"],
-    ["drafting", "reviewing", "revising", "polishing", "final_verification"],
+    ["drafting", "reviewing", "revising", "polishing", "final_verification",
+      "awaiting_research_approval", "supplemental_discovery"],
     ["claim_verification", "awaiting_evidence_review", "evaluating"],
     ["completed"]
   ];
@@ -509,9 +588,10 @@
   }
 
   function t(key, values = {}) {
-    let text = messages[state.language][key] || messages.en[key] || key;
+    let text = Object.hasOwn(messages[state.language], key) ? messages[state.language][key]
+      : Object.hasOwn(messages.en, key) ? messages.en[key] : String(key ?? "");
     Object.entries(values).forEach(([name, value]) => {
-      text = text.replaceAll(`{${name}}`, String(value));
+      text = text.replaceAll(`{${name}}`, () => String(value));
     });
     return text;
   }
@@ -672,11 +752,13 @@
     byId("candidate-reason").value = "";
   }
 
-  function preserveDraftOnError(error) {
-    if (!selectedCandidate()) return false;
+  function preserveDraftOnError(error, detailFailed = true) {
+    if (!selectedCandidate() && !selectedClaim() && !state.detail?.research_progress) return false;
     state.candidateRefreshError = errorMessage(error);
+    if (detailFailed) state.detailError = state.candidateRefreshError;
     showFeedback(state.candidateRefreshError, true);
     renderCandidateDetail();
+    updateActions();
     scheduleRunPoll();
     return true;
   }
@@ -685,9 +767,12 @@
     state.runGeneration += 1;
     state.candidateGeneration += 1;
     state.selectedRunId = runId;
+    state.submittedResearch = null;
+    state.view = "literature";
     storeSelectedRunId(runId);
     state.selectedCandidateId = null;
     state.selectedClaimId = null;
+    resetClaimForm();
     state.detail = null;
     state.candidates = [];
     state.detailState = runId ? "loading" : "empty";
@@ -841,13 +926,16 @@
     try {
       const detail = await api(`/api/runs/${encodeURIComponent(runId)}`);
       if (!isCurrentRunRequest(runId, generation)) return;
+      if (detail?.run?.run_id !== runId) throw new APIError("invalid_json", "Unexpected run detail");
       state.detail = detail;
+      if (!hasResearchGate()) state.submittedResearch = null;
       state.detailState = "ready";
       state.detailError = "";
       const evidenceClaims = detail.evidence && Array.isArray(detail.evidence.claims)
         ? detail.evidence.claims : [];
       if (!evidenceClaims.some((claim) => claim.claim_id === state.selectedClaimId)) {
         state.selectedClaimId = null;
+        resetClaimForm();
       }
       renderAll();
       await loadCandidates(runId, state.filter, generation, { preserveSelection: true });
@@ -898,9 +986,10 @@
       }
       renderCandidates();
       renderCandidateDetail();
+      updateActions();
     } catch (error) {
       if (!isCurrentCandidateRequest(runId, filter, runGeneration, candidateGeneration)) return;
-      if (preserveSelection && preserveDraftOnError(error)) return;
+      if (preserveSelection && preserveDraftOnError(error, false)) return;
       state.candidates = [];
       state.selectedCandidateId = null;
       resetCandidateForm();
@@ -917,12 +1006,39 @@
     renderRunDetail();
     renderResearchPlan();
     renderAgentTimeline();
+    renderResearchProgress();
+    renderView();
     renderDiscoverySummary();
     renderEvidence();
     renderCandidates();
     renderCandidateDetail();
     updateActions();
     renderDeleteRunDialog();
+  }
+
+  function renderView() {
+    for (const tab of document.querySelectorAll(".view-tabs [role=tab]")) {
+      const active = tab.id === "tab-" + state.view;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      byId(tab.getAttribute("aria-controls")).hidden = !active;
+    }
+    const survey = state.detail?.outputs;
+    byId("survey-empty").hidden = Boolean(survey?.survey_available);
+    const result = byId("survey-result");
+    result.hidden = !survey?.survey_available;
+    const markdown = result.hidden ? "" : survey.survey_markdown || "";
+    if (result.textContent !== markdown) result.textContent = markdown;
+    byId("tab-results").classList.toggle("attention", evidenceClaims().some(
+      (claim) => claim.blocking && !claim.decision
+    ));
+  }
+
+  function selectView(tab) {
+    state.view = tab.id.slice(4);
+    renderView();
+    renderCandidateDetail();
+    tab.focus();
   }
 
   function renderRuns() {
@@ -962,6 +1078,9 @@
   }
 
   function runStatusLabel(run) {
+    if (run.status === "waiting" && run.current_stage === "awaiting_research_approval") {
+      return t("awaiting_research_approval");
+    }
     const counts = run.candidate_counts || (
       state.detail && state.detail.run && state.detail.run.run_id === run.run_id
         ? state.detail.candidate_counts || {}
@@ -1010,8 +1129,8 @@
     byId("run-topic").textContent = run.topic;
     byId("run-meta").textContent = t("runMeta", {
       id: shortId(run.run_id),
-      stage: String(run.current_stage || "").replaceAll("_", " "),
-      version: run.corpus_version
+      stage: t(run.current_stage || "unknown").replaceAll("_", " "),
+      version: run.corpus_version ?? "—"
     });
     const badge = byId("run-status");
     badge.textContent = runStatusLabel(run);
@@ -1033,18 +1152,16 @@
     const fields = byId("saved-plan-fields");
     fields.replaceChildren();
     panel.hidden = !plan;
+    byId("plan-empty").hidden = Boolean(plan);
     byId("plan-profile").textContent = plan ? t(`profile_${plan.profile}`) : "";
-    if (!plan) {
-      panel.open = false;
-      return;
-    }
+    if (!plan) return;
     for (const key of planFields) {
       const group = document.createElement("section");
       group.className = `plan-${key}`;
       const title = document.createElement("h3");
       title.textContent = t(key);
       const list = document.createElement("ul");
-      for (const value of plan[key]) {
+      for (const value of plan[key] || []) {
         const item = document.createElement("li");
         item.textContent = value;
         list.append(item);
@@ -1096,6 +1213,160 @@
     }
   }
 
+  function researchRounds() {
+    const rounds = state.detail?.research_progress?.rounds;
+    return Array.isArray(rounds) ? rounds : [];
+  }
+
+  function hasResearchGate() {
+    const run = state.detail?.run;
+    return run?.status === "waiting" && run.current_stage === "awaiting_research_approval";
+  }
+
+  function researchDecision() {
+    const pending = state.detail?.research_progress?.pending_plan;
+    if (!hasResearchGate() || pending != null) return null;
+    const latest = researchRounds().at(-1);
+    const submitted = state.submittedResearch;
+    if (pending !== null || !latest?.plan_id
+        || !["approved", "declined"].includes(latest.status)
+        || (submitted && latest.plan_id !== submitted.planId)) {
+      return { error: true, message: t("researchUnknown") };
+    }
+    if (submitted && latest.status !== submitted.status) {
+      return { error: true, message: t("researchConflict", { status: t(latest.status) }) };
+    }
+    return { message: t(latest.status === "approved" ? "researchApproved" : "researchDeclined") };
+  }
+
+  function textNode(tag, value, className = "") {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function metricValue(key, value) {
+    if (key === "mode") return t("mode_" + value);
+    if (key === "max_cost_usd" && value === null) return t("noCap");
+    if (!Number.isFinite(value)) return t("unknown");
+    if (key.endsWith("_ms")) {
+      const unit = value < 1000 ? "millisecond" : value < 60000 ? "second" : "minute";
+      const divisor = { millisecond: 1, second: 1000, minute: 60000 }[unit];
+      return (value / divisor).toLocaleString(state.language, { style: "unit", unit, maximumFractionDigits: 2 });
+    }
+    if (key.endsWith("_usd")) return String(value);
+    return value.toLocaleString(state.language);
+  }
+
+  function renderMetrics(list, data, keys) {
+    list.replaceChildren();
+    for (const key of keys) {
+      const item = document.createElement("div");
+      const value = metricValue(key, data?.[key]);
+      item.append(textNode("dt", t(key)), textNode("dd", value, value === t("unknown") ? "muted" : ""));
+      list.append(item);
+    }
+  }
+
+  function researchList(values) {
+    const list = document.createElement("ul");
+    for (const value of values) {
+      const item = document.createElement("li");
+      if (typeof value === "string") item.textContent = value;
+      else if (value?.kind) {
+        item.append(textNode("strong", t("gap_" + value.kind)), " · ", value.area);
+      } else continue;
+      list.append(item);
+    }
+    return list;
+  }
+
+  function renderRoundFields(container, round) {
+    container.replaceChildren();
+    for (const [label, values] of [
+      ["queries", round.queries], ["gaps", round.gaps], ["resolvedGaps", round.resolved_gaps]
+    ]) {
+      if (!Array.isArray(values) || !values.length) continue;
+      const group = document.createElement("div");
+      group.append(textNode("h4", t(label)), researchList(values));
+      container.append(group);
+    }
+  }
+
+  function renderResearchProgress() {
+    const progress = state.detail?.research_progress;
+    const pending = progress?.pending_plan;
+    const rounds = researchRounds();
+    const notice = byId("research-notice");
+    const reviewing = state.detail?.run?.current_stage === "awaiting_corpus_approval"
+      && candidateCounts().pending > 0;
+    notice.textContent = researchDecision()?.message
+      || (reviewing ? t(rounds.length ? "reviewSupplement" : "pending_candidates") : "");
+    notice.hidden = !notice.textContent;
+    byId("pending-research-plan").hidden = pending == null;
+    const scope = byId("pending-research-scope");
+    const limit = pending?.max_results ?? progress?.budget?.max_results;
+    scope.textContent = pending ? [
+      shortId(pending.plan_id),
+      Array.isArray(pending.providers) ? pending.providers.join(", ") : "",
+      limit ? t("max_results") + ": " + limit : ""
+    ].filter(Boolean).join(" · ") : "";
+    byId("pending-research-heading").textContent = pending
+      ? t("researchApproval", { number: pending.round }) : "";
+    renderRoundFields(byId("pending-research-fields"), pending || {});
+    byId("progress-empty").hidden = Boolean(progress);
+    byId("research-progress").hidden = !progress;
+    const stop = byId("research-stop");
+    stop.hidden = !progress?.stop_reason;
+    stop.textContent = stop.hidden ? "" : t("stopReason") + ": " + t("stop_" + progress.stop_reason);
+    const budget = progress?.budget;
+    const limits = ["max_rounds", "max_queries", "max_results", "max_revisions", "timeout_minutes", "max_cost_usd"];
+    renderMetrics(byId("research-budget"), budget, !budget ? [] : budget.mode === "off" ? ["mode"] : ["mode", ...limits]);
+
+    const gaps = byId("research-gaps");
+    gaps.replaceChildren();
+    if (progress?.gaps?.length) gaps.append(researchList(progress.gaps));
+    else if (progress) gaps.append(textNode("p", t("noGaps"), "muted"));
+    const history = byId("research-rounds");
+    const expanded = new Set(Array.from(history.querySelectorAll("details[open]"), (row) => row.dataset.plan));
+    history.replaceChildren();
+    if (progress && !rounds.length) history.append(textNode("p", t("noRounds"), "muted"));
+    for (const round of rounds) {
+      const title = t("roundNumber", { number: round.round }) + " · " + t(round.status);
+      if (pending && pending.plan_id === round.plan_id) {
+        history.append(textNode("strong", title, "round-pending"));
+        continue;
+      }
+      const row = document.createElement("details");
+      row.className = "run-insight";
+      row.dataset.plan = round.plan_id;
+      row.open = expanded.has(round.plan_id);
+      const summary = textNode("summary", title);
+      summary.append(textNode("span", t("roundCounts", {
+        candidates: round.added_candidates ?? t("unknown"), papers: round.added_papers ?? t("unknown")
+      }), "insight-note"));
+      const fields = document.createElement("div");
+      fields.className = "round-fields";
+      renderRoundFields(fields, round);
+      row.append(summary, fields);
+      history.append(row);
+    }
+
+    const usage = progress?.usage;
+    const totals = ["calls", "retries", "failures", "reused", "input_tokens", "output_tokens", "cost_usd"];
+    renderMetrics(byId("research-usage"), usage, progress ? ["active_ms", "waiting_ms", ...totals] : []);
+    const agents = byId("agent-usage");
+    agents.replaceChildren();
+    if (progress && !usage?.agents?.length) agents.append(textNode("p", t("noAgentEvents"), "muted"));
+    for (const agent of usage?.agents || []) {
+      const metrics = document.createElement("dl");
+      metrics.className = "research-metrics";
+      renderMetrics(metrics, agent, ["duration_ms", ...totals]);
+      agents.append(textNode("h4", agent.agent_id), metrics);
+    }
+  }
+
   function discoverySummary() {
     return state.detail && state.detail.discovery_summary
       ? state.detail.discovery_summary
@@ -1125,9 +1396,12 @@
     panel.classList.toggle("warning", summary.issue !== "ok");
     byId("discovery-summary-status").textContent = t(`discoveryIssue_${summary.issue || "not_run"}`);
     const run = state.detail && state.detail.run;
+    const supplemental = researchRounds().length > 0;
     const messageKey = summary.issue === "zero_candidates" && run && run.status === "completed"
       ? "discoveryMessage_zero_candidates_completed"
       : `discoveryMessage_${summary.issue || "not_run"}`;
+    byId("discovery-summary-message").hidden = supplemental
+      && ["empty_corpus", "provider_failure", "zero_candidates"].includes(summary.issue);
     byId("discovery-summary-message").textContent = t(messageKey);
 
     const funnel = byId("discovery-funnel");
@@ -1202,7 +1476,8 @@
 
     const recommendations = byId("discovery-recommendations");
     recommendations.replaceChildren();
-    (summary.recommendations || []).forEach((key) => {
+    const hints = supplemental ? [] : summary.recommendations || [];
+    hints.forEach((key) => {
       const item = document.createElement("li");
       item.textContent = t(`recommendation_${key}`);
       recommendations.append(item);
@@ -1232,6 +1507,11 @@
 
   function selectedClaim() {
     return evidenceClaims().find((claim) => claim.claim_id === state.selectedClaimId) || null;
+  }
+
+  function resetClaimForm() {
+    byId("evidence-decision-reason").value = "";
+    byId("pdf-import-path").value = "";
   }
 
   function renderEvidence() {
@@ -1270,8 +1550,8 @@
         labeledCell((primary.evidence_pages || []).join(", ") || "—", "pages")
       );
       const select = () => {
+        if (state.selectedClaimId !== claim.claim_id) resetClaimForm();
         state.selectedClaimId = claim.claim_id;
-        state.selectedCandidateId = null;
         renderEvidence();
         renderCandidateDetail();
       };
@@ -1311,7 +1591,7 @@
       button.setAttribute("aria-pressed", String(active));
     });
     byId("candidate-count").textContent = t("deduplicatedCount", { count: counts.all });
-    const showDiscoveryEmpty = candidates.length === 0
+    const showDiscoveryEmpty = !researchRounds().length && candidates.length === 0
       && counts.all === 0
       && ["zero_candidates", "provider_failure"].includes(discoverySummary().issue);
     byId("candidates-empty").hidden = candidates.length !== 0 || showDiscoveryEmpty;
@@ -1348,7 +1628,6 @@
         resetCandidateForm();
       }
       state.selectedCandidateId = candidate.candidate_id;
-      state.selectedClaimId = null;
       renderCandidates();
       renderCandidateDetail();
     };
@@ -1387,8 +1666,13 @@
   }
 
   function renderCandidateDetail() {
-    const candidate = selectedCandidate();
-    const claim = selectedClaim();
+    const candidate = state.view === "literature" && selectedCandidate();
+    const claim = state.view === "results" && selectedClaim();
+    const aside = byId("candidate-detail");
+    aside.hidden = state.view !== "literature" && !claim;
+    aside.setAttribute("aria-labelledby", claim ? "evidence-claim-title"
+      : candidate ? "candidate-title" : "candidate-state-title");
+    byId("workbench-shell").classList.toggle("wide-view", aside.hidden);
     const run = state.detail && state.detail.run;
     const approvalGateOpen = Boolean(
       run
@@ -1400,7 +1684,7 @@
     byId("evidence-detail").hidden = !claim;
     byId("approval-form").querySelectorAll("input, textarea, button").forEach((control) => {
       control.disabled = state.pending
-        || (Boolean(state.candidateRefreshError) && control.tagName === "BUTTON")
+        || (Boolean(state.candidateRefreshError || state.detailError) && control.tagName === "BUTTON")
         || !candidate
         || candidate.status !== "pending"
         || !approvalGateOpen;
@@ -1466,10 +1750,12 @@
       container.append(note);
     }
     const gateOpen = Boolean(run && run.status === "waiting" && run.current_stage === "awaiting_evidence_review");
+    const stale = Boolean(state.detailError || state.candidateRefreshError);
     const decisionForm = byId("evidence-decision-form");
     decisionForm.hidden = !claim.blocking || !gateOpen || Boolean(claim.decision);
     decisionForm.querySelectorAll("textarea, button").forEach((control) => {
-      control.disabled = state.pending || decisionForm.hidden;
+      control.disabled = state.pending || decisionForm.hidden
+        || (stale && control.tagName === "BUTTON");
     });
     const canAcceptRisk = results.filter((result) => result.blocking).every(
       (result) => result.status === "full_text_unavailable"
@@ -1480,7 +1766,8 @@
     importForm.hidden = !gateOpen || !unavailable;
     importForm.dataset.citationKey = unavailable ? unavailable.citation_key : "";
     importForm.querySelectorAll("input, button").forEach((control) => {
-      control.disabled = state.pending || importForm.hidden;
+      control.disabled = state.pending || importForm.hidden
+        || (stale && control.tagName === "BUTTON");
     });
   }
 
@@ -1516,6 +1803,15 @@
     if (!container.childElementCount) container.textContent = t("noIdentifiers");
   }
 
+  function canRetryDiscovery() {
+    const run = state.detail?.run;
+    if (!run || state.detailError || researchRounds().length || state.detail?.research_progress?.pending_plan != null) {
+      return false;
+    }
+    return (run.status === "waiting" && run.current_stage === "awaiting_corpus_approval")
+      || (run.status === "retry_wait" && run.current_stage === "discovering");
+  }
+
   function updateActions() {
     const run = state.detail && state.detail.run;
     const hasRun = Boolean(run);
@@ -1537,15 +1833,23 @@
       && evidenceClaims().some((claim) => claim.blocking && !claim.decision);
     const atCorpusGate = run?.current_stage === "awaiting_corpus_approval";
     const counts = candidateCounts();
-    const seedlessBlocked = atCorpusGate && discoverySummary().corpus_alignment?.status === "empty"
-      && (counts.approved === 0 || counts.pending > 0);
-    if (unresolvedEvidence || seedlessBlocked) byId("resume-run-button").disabled = true;
-    byId("close-discovery-button").disabled = !atCorpusGate || mutationPending || seedlessBlocked;
-    const canRetryDiscovery = hasRun && (
-      (run.status === "waiting" && run.current_stage === "awaiting_corpus_approval")
-      || (run.status === "retry_wait" && run.current_stage === "discovering")
-    );
-    byId("retry-discovery-button").disabled = mutationPending || !canRetryDiscovery;
+    const corpusBlocked = atCorpusGate && (counts.pending > 0
+      || (counts.approved === 0 && discoverySummary().corpus_alignment?.status === "empty"));
+    const plan = state.detail?.research_progress?.pending_plan;
+    if (unresolvedEvidence || corpusBlocked || state.detailError || plan != null
+        || researchDecision()?.error) byId("resume-run-button").disabled = true;
+    const canDecide = hasResearchGate() && !mutationPending && !state.detailError
+      && typeof plan?.plan_id === "string" && plan.plan_id.trim()
+      && Array.isArray(plan.queries) && plan.queries.length
+      && plan.queries.every((query) => typeof query === "string" && query.trim());
+    byId("approve-research-button").disabled = !canDecide;
+    byId("decline-research-button").disabled = !canDecide;
+    byId("close-discovery-button").disabled = !atCorpusGate || mutationPending || corpusBlocked
+      || Boolean(state.detailError) || plan != null;
+    const retryDisabled = mutationPending || !canRetryDiscovery();
+    byId("retry-discovery-button").hidden = researchRounds().length > 0 || plan != null;
+    byId("retry-discovery-button").disabled = retryDisabled;
+    byId("retry-discovery-form").querySelector('[type="submit"]').disabled = retryDisabled;
     byId("new-run-button").disabled = mutationPending;
     byId("empty-new-run-button").disabled = mutationPending;
     updateNewRunControls();
@@ -1628,7 +1932,7 @@
 
   async function mutateRun(action, successKey) {
     const runId = state.selectedRunId;
-    if (!runId) return;
+    if (!runId || (action === "resume" && byId("resume-run-button").disabled)) return;
     await withPending(async () => {
       const payload = await api(`/api/runs/${encodeURIComponent(runId)}/${action}`, { method: "POST", body: {} });
       showCommand(payload);
@@ -1643,9 +1947,46 @@
     });
   }
 
+  async function decideResearch(action) {
+    const plan = state.detail?.research_progress?.pending_plan;
+    const runId = state.selectedRunId;
+    const generation = state.runGeneration;
+    if (!runId || !plan || state.detail.run.run_id !== runId
+        || byId(action + "-research-button").disabled) return;
+    await withPending(async () => {
+      state.submittedResearch = {
+        planId: plan.plan_id, status: action === "approve" ? "approved" : "declined"
+      };
+      let failure;
+      try {
+        const payload = await api(apiPaths.runs + "/" + encodeURIComponent(runId) + apiPaths.researchDecision, {
+          method: "POST", body: { action, plan_id: plan.plan_id }
+        });
+        if (isCurrentRunRequest(runId, generation)) showCommand(payload);
+      } catch (error) {
+        failure = error;
+      }
+      // A lost response may still mean the decision was saved. Re-read before enabling actions.
+      if (!isCurrentRunRequest(runId, generation)) return;
+      await refreshRunDetail(runId);
+      if (state.selectedRunId !== runId || state.detailError) return;
+      const current = state.detail?.research_progress?.pending_plan;
+      const decision = researchDecision();
+      if (current && current.plan_id !== plan.plan_id) {
+        showFeedback(t("researchChanged"), true);
+      } else if (decision?.error) {
+        showFeedback(decision.message, true);
+      } else if (failure && !decision) {
+        throw failure;
+      } else if (current != null) {
+        showFeedback(t("researchUnconfirmed"), true);
+      }
+    });
+  }
+
   async function decideCandidate(action) {
     const candidate = selectedCandidate();
-    if (!candidate || !state.selectedRunId || state.candidateRefreshError) return;
+    if (!candidate || !state.selectedRunId || state.candidateRefreshError || state.detailError) return;
     const reason = byId("candidate-reason").value.trim();
     if (!reason) {
       showFeedback(t("reasonRequired"), true);
@@ -1686,7 +2027,7 @@
   async function decideEvidence(action) {
     const claim = selectedClaim();
     const runId = state.selectedRunId;
-    if (!claim || !runId) return;
+    if (!claim || !runId || state.detailError || state.candidateRefreshError) return;
     const reason = byId("evidence-decision-reason").value.trim();
     if (!reason) {
       showFeedback(t("reasonRequired"), true);
@@ -1711,7 +2052,7 @@
     const form = byId("pdf-import-form");
     const citationKey = form.dataset.citationKey;
     const pdfPath = byId("pdf-import-path").value.trim();
-    if (!runId || !citationKey || !pdfPath) return;
+    if (!runId || !citationKey || !pdfPath || state.detailError || state.candidateRefreshError) return;
     await withPending(async () => {
       const payload = await api(
         `/api/runs/${encodeURIComponent(runId)}/import-pdf`,
@@ -1766,10 +2107,16 @@
   function updateNewRunControls() {
     const memory = byId("new-run-profile").value === "memory";
     const discover = byId("new-run-discover").checked;
+    const mode = byId("new-run-research-mode");
+    const supplemental = discover && mode.value !== "off";
+    byId("research-settings").hidden = !discover;
+    mode.disabled = !discover;
+    byId("research-limits").hidden = !supplemental;
+    byId("research-limits").disabled = !supplemental;
     const preview = Boolean(state.planPreview);
     const busy = Boolean(state.planRequest) || state.pending;
-    byId("new-run-corpus").required = memory || !discover;
-    byId("corpus-hint").hidden = memory;
+    byId("new-run-corpus").required = !discover || (memory && !supplemental);
+    byId("corpus-hint").hidden = memory && !supplemental;
     byId("corpus-hint").textContent = t(discover ? "discoveryOnly" : "corpusRequired");
     byId("legacy-queries").hidden = !memory || preview;
     byId("new-run-queries").disabled = !discover || !memory || preview;
@@ -1937,13 +2284,31 @@
     newRunError("");
     const body = {
       topic: plan ? plan.topic : byId("new-run-topic").value,
-      corpus_path: memory ? corpus.value : corpus.value.trim(),
+      corpus_path: corpus.value.trim(),
       discover,
       full_text: byId("new-run-full-text").checked,
       providers,
       max_results: Number(byId("new-run-max-results").value),
       ...(plan ? { research_plan: plan, plan_approved: true } : { queries })
     };
+    const mode = byId("new-run-research-mode").value;
+    if (discover && mode !== "off") {
+      const budget = { mode };
+      for (const input of byId("research-limits").elements) {
+        const cost = input.name === "max_cost_usd";
+        const value = input.valueAsNumber;
+        if (cost && input.value === "" && !input.validity.badInput) {
+          budget.max_cost_usd = null;
+        } else if (!input.validity.valid || !Number.isFinite(value)
+            || (cost ? value <= 0 : !Number.isInteger(value))) {
+          newRunError(t(cost ? "invalidCost" : "invalid_request"), input);
+          return;
+        } else {
+          budget[input.name] = value;
+        }
+      }
+      body.research_budget = budget;
+    }
     await withPending(async () => {
       const payload = await api("/api/runs", { method: "POST", body });
       showCommand(payload);
@@ -1976,6 +2341,7 @@
   }
 
   function openRetryDiscoveryDialog() {
+    if (!canRetryDiscovery()) return;
     const summary = discoverySummary();
     const latest = summary.latest_attempt || {};
     const preferred = new Set(
@@ -1996,6 +2362,7 @@
 
   async function retryDiscovery(event) {
     event.preventDefault();
+    if (!canRetryDiscovery()) return;
     const providers = selectedProviders("retry-providers");
     const queries = queryLines("retry-queries");
     if (!providers.length) {
@@ -2177,7 +2544,7 @@
   function scheduleRunPoll() {
     clearTimeout(state.runTimer);
     const run = state.detail && state.detail.run;
-    if (state.stopped || !run || (!state.candidateRefreshError && !pollableRunStatuses.has(run.status))) return;
+    if (state.stopped || !run || (!state.detailError && !state.candidateRefreshError && !pollableRunStatuses.has(run.status))) return;
     state.runTimer = setTimeout(async () => {
       if (!state.activeRunRequests.has(state.runGeneration)) {
         await loadRunDetail(run.run_id, state.runGeneration, { quiet: true });
@@ -2229,6 +2596,19 @@
   }
 
   function bindEvents() {
+    const tabs = Array.from(document.querySelectorAll(".view-tabs [role=tab]"));
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectView(tab));
+      tab.addEventListener("keydown", (event) => {
+        const next = {
+          Home: 0, End: tabs.length - 1, ArrowRight: (index + 1) % tabs.length,
+          ArrowLeft: (index + tabs.length - 1) % tabs.length
+        }[event.key];
+        if (!Number.isInteger(next)) return;
+        event.preventDefault();
+        selectView(tabs[next]);
+      });
+    });
     byId("language-toggle").addEventListener("click", () => {
       const language = state.language === "zh-CN" ? "en" : "zh-CN";
       try { localStorage.setItem("literature-review-language", language); } catch (_) {}
@@ -2241,6 +2621,8 @@
     byId("download-survey-button").addEventListener("click", () => downloadRunArtifact("survey"));
     byId("export-run-button").addEventListener("click", exportRun);
     byId("resume-run-button").addEventListener("click", () => mutateRun("resume", "jobQueued"));
+    byId("approve-research-button").addEventListener("click", () => decideResearch("approve"));
+    byId("decline-research-button").addEventListener("click", () => decideResearch("decline"));
     byId("retry-discovery-button").addEventListener("click", openRetryDiscoveryDialog);
     byId("cancel-run-button").addEventListener("click", () => mutateRun("cancel", "runCancelled"));
     byId("delete-run-button").addEventListener("click", openDeleteRunDialog);

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import re
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Protocol
 
 from src.literature_review.discovery.deduplication import deduplicate_papers
 from src.literature_review.discovery.planner import QueryPlanner
@@ -10,7 +10,9 @@ from src.literature_review.discovery.screening import screen_candidate
 from src.literature_review.models import (
     CandidatePaper,
     DiscoveryAttempt,
+    ProviderPaper,
     ResearchRun,
+    SearchQuery,
     utc_now_iso,
 )
 from src.literature_review.providers.base import SearchProvider
@@ -20,6 +22,16 @@ from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStor
 
 class AllProvidersFailedError(RuntimeError):
     pass
+
+
+class SupplementalSearch(Protocol):
+    plan_id: str
+
+    def search(self, query: SearchQuery) -> tuple[ProviderPaper, ...] | None: ...
+
+    def new_candidates(
+        self, candidates: list[CandidatePaper], existing: list[CandidatePaper]
+    ) -> list[CandidatePaper]: ...
 
 
 @dataclass(frozen=True)
@@ -51,8 +63,11 @@ class DiscoveryService:
         artifact_store: LocalArtifactStore,
         workflow_store: SQLiteWorkflowStore,
         cancellation_check: Callable[[], bool] | None = None,
+        *,
+        supplemental: SupplementalSearch | None = None,
     ) -> DiscoveryOutcome:
         del artifact_store
+        context = {"plan_id": supplemental.plan_id} if supplemental is not None else {}
         planned_texts = tuple(self.query_texts) or self.planner.suggest(run.topic)
         attempt = DiscoveryAttempt.create(
             run.run_id,
@@ -65,6 +80,7 @@ class DiscoveryService:
             run.run_id,
             "discovery_attempt_started",
             {
+                **context,
                 "attempt_id": attempt.attempt_id,
                 "providers": list(attempt.providers),
                 "query_texts": list(attempt.query_texts),
@@ -87,6 +103,16 @@ class DiscoveryService:
             if cancellation_check is not None and cancellation_check():
                 cancelled = True
                 break
+            if supplemental is not None:
+                # The journal owns dispatch events and persists bounded responses
+                # before this attempt can be interrupted by the next search.
+                batch = supplemental.search(query)
+                if batch is None:
+                    failed.add(query.provider)
+                else:
+                    succeeded.add(query.provider)
+                    papers.extend(batch)
+                continue
             workflow_store.save_search_query(run.run_id, query)
             workflow_store.append_event(
                 run.run_id,
@@ -152,18 +178,21 @@ class DiscoveryService:
             workflow_store.append_event(
                 run.run_id,
                 "discovery_attempt_completed",
-                failed_attempt.to_dict(),
+                {**context, **failed_attempt.to_dict()},
                 run.current_stage,
             )
             raise AllProvidersFailedError("all literature providers failed")
 
         candidates, ambiguous = deduplicate_papers(papers)
-        existing_ids = {
-            candidate.candidate_id
-            for candidate in workflow_store.list_candidates(run.run_id)
-        }
+        existing = workflow_store.list_candidates(run.run_id)
+        existing_ids = {candidate.candidate_id for candidate in existing}
+        to_screen = (
+            supplemental.new_candidates(candidates, existing)
+            if supplemental is not None
+            else candidates
+        )
         screened = []
-        for candidate in candidates:
+        for candidate in to_screen:
             result = screen_candidate(
                 candidate,
                 topic=run.topic,
@@ -199,10 +228,11 @@ class DiscoveryService:
         workflow_store.append_event(
             run.run_id,
             "discovery_attempt_completed",
-            completed_attempt.to_dict(),
+            {**context, **completed_attempt.to_dict()},
             run.current_stage,
         )
         candidate_payload = {
+            **context,
             "candidates": [item.to_dict() for item in screened],
             "ambiguous_matches": [
                 {
@@ -215,7 +245,8 @@ class DiscoveryService:
             "failed_providers": sorted(failed),
             "attempt": completed_attempt.to_dict(),
         }
-        artifacts["discovery/candidates.json"] = candidate_payload
+        if supplemental is None:
+            artifacts["discovery/candidates.json"] = candidate_payload
         artifacts[
             f"discovery/attempts/{attempt.attempt_id}/summary.json"
         ] = candidate_payload

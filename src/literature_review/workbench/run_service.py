@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.literature_review.activity import ActivityCoordinator
-from src.literature_review.models import ResearchRun, RunStatus
+from src.literature_review.models import ResearchRun, RunStatus, WorkflowStage
 from src.literature_review.runtime import load_resume_profile
 from src.literature_review.storage import (
     RunNotFoundError,
@@ -27,6 +27,7 @@ from src.literature_review.workbench.presenters import (
     serialize_candidate_counts,
 )
 from src.literature_review.workflow.engine import verify_approved_plan
+from src.literature_review.workflow.research_loop import research_progress
 
 
 class RunNotDeletableError(RuntimeError):
@@ -163,6 +164,11 @@ class RunWorkbenchService:
         if include_empty_plan_details or plan is not None or timeline:
             detail["research_plan"] = plan.to_dict() if plan is not None else None
             detail["agent_timeline"] = timeline
+        # Only the legacy Python facade omits empty fields on an unstarted run.
+        if include_empty_plan_details or run.current_stage != WorkflowStage.CREATED or any(
+            event.event_type == "run_created" for event in events
+        ):
+            detail["research_progress"] = research_progress(self.store, run_id)
         evidence = self.evidence_presenter.detail(run_id)
         outputs = self.output_presenter.detail(run_id)
         if evidence["enabled"]:

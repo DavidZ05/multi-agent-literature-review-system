@@ -87,14 +87,58 @@
               <dd id="runtime-error">—</dd>
             </div>
           </dl>
-          <details class="run-insight" id="research-plan" hidden>
-            <summary><span data-i18n="researchPlan">Research plan</span><span class="insight-note" id="plan-profile"></span></summary>
-            <div class="plan-grid" id="saved-plan-fields"></div>
-          </details>
           <details class="run-insight" id="agent-timeline" hidden>
             <summary><span data-i18n="agentTimeline">Agent timeline</span><span class="insight-note" id="timeline-latest"></span></summary>
             <ol id="timeline-events"></ol>
           </details>
+          <section id="pending-research-plan" class="research-gate" aria-labelledby="pending-research-heading" hidden>
+            <h3 id="pending-research-heading"></h3>
+            <div class="muted" id="pending-research-scope"></div>
+            <div id="pending-research-fields" class="round-fields"></div>
+            <div class="research-actions">
+              <button type="button" class="wb-btn primary" id="approve-research-button" data-i18n="approveResearch" disabled>Approve search</button>
+              <button type="button" class="wb-btn" id="decline-research-button" data-i18n="declineResearch" disabled>Decline</button>
+              <span data-i18n="decisionHint">Saving a decision does not start a job.</span>
+            </div>
+          </section>
+          <p id="research-notice" role="status" hidden></p>
+          <div class="view-tabs" role="tablist" aria-label="Run views" data-i18n-aria="runViews">
+            <button type="button" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1" data-i18n="researchPlan">Research plan</button>
+            <button type="button" role="tab" id="tab-literature" aria-controls="view-literature" aria-selected="true" data-i18n="literature">Literature</button>
+            <button type="button" role="tab" id="tab-progress" aria-controls="view-progress" aria-selected="false" tabindex="-1" data-i18n="researchProgress">Research progress</button>
+            <button type="button" role="tab" id="tab-results" aria-controls="view-results" aria-selected="false" tabindex="-1" data-i18n="results">Results</button>
+          </div>
+        </header>
+        <section id="view-plan" class="run-view" role="tabpanel" tabindex="0" aria-labelledby="tab-plan" hidden>
+          <p id="plan-empty" class="muted" data-i18n="noPlan">No saved plan is available for this run.</p>
+          <div id="research-plan" hidden>
+            <h3 id="plan-profile"></h3>
+            <div class="plan-grid" id="saved-plan-fields"></div>
+          </div>
+        </section>
+        <section id="view-progress" class="run-view" role="tabpanel" tabindex="0" aria-labelledby="tab-progress" hidden>
+          <p id="progress-empty" class="muted" data-i18n="noProgress">No research progress recorded.</p>
+          <div id="research-progress" hidden>
+            <h3 data-i18n="researchBudget">Supplemental research budget</h3>
+            <dl class="research-metrics" id="research-budget"></dl>
+            <p id="research-stop" hidden></p>
+            <div class="research-history">
+              <section>
+                <h3 data-i18n="rounds">Supplemental rounds</h3>
+                <div id="research-rounds"></div>
+              </section>
+              <section>
+                <h3 data-i18n="currentGaps">Open gaps</h3>
+                <div id="research-gaps"></div>
+              </section>
+            </div>
+            <h3 data-i18n="usage">Run usage</h3>
+            <dl class="research-metrics" id="research-usage"></dl>
+            <h3 data-i18n="agentUsage">Usage by agent</h3>
+            <div id="agent-usage"></div>
+          </div>
+        </section>
+        <div id="view-literature" role="tabpanel" tabindex="0" aria-labelledby="tab-literature">
           <section class="discovery-panel" id="discovery-panel" aria-labelledby="discovery-summary-title" hidden>
             <div class="discovery-panel-head">
               <h3 id="discovery-summary-title" data-i18n="discoverySummaryTitle">Discovery summary</h3>
@@ -109,6 +153,41 @@
             <div class="discovery-attempts" id="discovery-attempts"></div>
             <ul class="discovery-recommendations" id="discovery-recommendations"></ul>
           </section>
+          <section aria-labelledby="candidates-heading">
+            <h2 class="visually-hidden" id="candidates-heading" data-i18n="candidates">Candidates</h2>
+            <div class="candidate-toolbar" id="candidate-filters" aria-label="Candidate filters" data-i18n-aria="candidateFilters">
+              <button class="filter active" type="button" data-filter="pending" aria-pressed="true"></button>
+              <button class="filter" type="button" data-filter="recommended" aria-pressed="false"></button>
+              <button class="filter" type="button" data-filter="approved" aria-pressed="false"></button>
+              <button class="filter" type="button" data-filter="all" aria-pressed="false"></button>
+              <span class="candidate-count" id="candidate-count"></span>
+            </div>
+            <div class="table-wrap" tabindex="0" aria-label="Discovered literature candidates" data-i18n-aria="candidateTable">
+              <table class="candidate-table">
+                <caption class="visually-hidden" data-i18n="candidateTable">Discovered literature candidates</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="paper">Paper</th>
+                    <th scope="col" data-i18n="year">Year</th>
+                    <th scope="col" data-i18n="source">Source</th>
+                    <th scope="col" data-i18n="score">Score</th>
+                    <th scope="col" data-i18n="status">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="candidates-body"></tbody>
+              </table>
+              <div class="table-state" id="candidates-empty" data-i18n="noCandidates" hidden>No candidates match this filter.</div>
+              <div class="table-state discovery-empty" id="discovery-empty" hidden>
+                <strong data-i18n="discoveryEmptyTitle">Discovery completed with no approval candidates.</strong>
+                <p id="discovery-empty-hint" data-i18n="discoveryEmptyHint">The providers returned no new papers after deduplication and screening. Try a broader topic, a higher maximum result count, or another provider.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section id="view-results" class="run-view" role="tabpanel" tabindex="0" aria-labelledby="tab-results" hidden>
+          <h3 data-i18n="survey">Survey</h3>
+          <p class="muted" id="survey-empty" data-i18n="noSurvey">The survey is not available yet.</p>
+          <pre id="survey-result" tabindex="0" hidden></pre>
           <section class="evidence-panel" id="evidence-panel" aria-labelledby="evidence-heading" hidden>
             <div class="evidence-panel-head">
               <div>
@@ -130,38 +209,11 @@
               <div class="table-state" id="evidence-empty" data-i18n="noEvidenceClaims" hidden>No claim evidence is available yet.</div>
             </div>
           </section>
-        </header>
-
-        <section aria-labelledby="candidates-heading">
-          <h2 class="visually-hidden" id="candidates-heading" data-i18n="candidates">Candidates</h2>
-          <div class="candidate-toolbar" id="candidate-filters" aria-label="Candidate filters" data-i18n-aria="candidateFilters">
-            <button class="filter active" type="button" data-filter="pending" aria-pressed="true"></button>
-            <button class="filter" type="button" data-filter="recommended" aria-pressed="false"></button>
-            <button class="filter" type="button" data-filter="approved" aria-pressed="false"></button>
-            <button class="filter" type="button" data-filter="all" aria-pressed="false"></button>
-            <span class="candidate-count" id="candidate-count"></span>
-          </div>
-          <div class="table-wrap" tabindex="0" aria-label="Discovered literature candidates" data-i18n-aria="candidateTable">
-            <table class="candidate-table">
-              <caption class="visually-hidden" data-i18n="candidateTable">Discovered literature candidates</caption>
-              <thead>
-                <tr>
-                  <th scope="col" data-i18n="paper">Paper</th>
-                  <th scope="col" data-i18n="year">Year</th>
-                  <th scope="col" data-i18n="source">Source</th>
-                  <th scope="col" data-i18n="score">Score</th>
-                  <th scope="col" data-i18n="status">Status</th>
-                </tr>
-              </thead>
-              <tbody id="candidates-body"></tbody>
-            </table>
-            <div class="table-state" id="candidates-empty" data-i18n="noCandidates" hidden>No candidates match this filter.</div>
-            <div class="table-state discovery-empty" id="discovery-empty" hidden>
-              <strong data-i18n="discoveryEmptyTitle">Discovery completed with no approval candidates.</strong>
-              <p id="discovery-empty-hint" data-i18n="discoveryEmptyHint">The providers returned no new papers after deduplication and screening. Try a broader topic, a higher maximum result count, or another provider.</p>
-            </div>
-          </div>
         </section>
+        <div class="command-panel" id="command-panel" hidden>
+          <span data-i18n="equivalentCli">Equivalent CLI:</span>
+          <code id="equivalent-command"></code>
+        </div>
       </main>
 
       <aside class="wb-detail" id="candidate-detail" aria-labelledby="candidate-title">
@@ -222,10 +274,6 @@
             <button class="wb-btn" id="import-pdf-button" type="submit" data-i18n="importPdf">Import and index PDF</button>
           </form>
         </div>
-        <div class="command-panel" id="command-panel" hidden>
-          <span data-i18n="equivalentCli">Equivalent CLI:</span>
-          <code id="equivalent-command"></code>
-        </div>
       </aside>
     </div>
   </div>
@@ -261,6 +309,38 @@
       </fieldset>
       <label for="new-run-max-results" data-i18n="maxResults">Maximum results per query</label>
       <input class="field number-field" id="new-run-max-results" name="max_results" type="number" value="10" min="1" max="50" required>
+      <div id="research-settings">
+        <label for="new-run-research-mode" data-i18n="researchMode">Supplemental research</label>
+        <select class="field" id="new-run-research-mode" name="research_mode">
+          <option value="off" data-i18n="mode_off">Off</option>
+          <option value="manual" data-i18n="mode_manual">Manual: ask before each search round</option>
+          <option value="auto" data-i18n="mode_auto">Auto: preauthorize searches only</option>
+        </select>
+        <fieldset id="research-limits" hidden disabled>
+          <legend data-i18n="researchBudget">Supplemental research budget</legend>
+          <div class="budget-grid">
+            <label><span data-i18n="max_rounds">Max rounds</span>
+              <input class="field" id="research-max-rounds" name="max_rounds" type="number" min="1" max="5" value="2" required>
+            </label>
+            <label><span data-i18n="max_queries">Queries per round</span>
+              <input class="field" id="research-max-queries" name="max_queries" type="number" min="1" max="8" value="3" required>
+            </label>
+            <label><span data-i18n="max_results">Results per query</span>
+              <input class="field" id="research-max-results" name="max_results" type="number" min="1" max="50" value="10" required>
+            </label>
+            <label><span data-i18n="max_revisions">Max revisions</span>
+              <input class="field" id="research-max-revisions" name="max_revisions" type="number" min="0" max="5" value="2" required>
+            </label>
+            <label><span data-i18n="timeout_minutes">Timeout (minutes)</span>
+              <input class="field" id="research-timeout-minutes" name="timeout_minutes" type="number" min="1" max="240" value="30" required>
+            </label>
+            <label><span data-i18n="max_cost_usd">Cost cap (USD)</span>
+              <input class="field" id="research-max-cost-usd" name="max_cost_usd" type="number" min="0" step="any" data-i18n-placeholder="noCap" aria-describedby="cost-hint">
+            </label>
+          </div>
+          <p class="field-hint" id="cost-hint" data-i18n="costHint"></p>
+        </fieldset>
+      </div>
       <div id="legacy-queries">
         <label for="new-run-queries" data-i18n="customQueries">Custom queries</label>
         <textarea class="field mono" id="new-run-queries" name="queries" rows="4" maxlength="2407" data-i18n-placeholder="customQueriesPlaceholder"></textarea>

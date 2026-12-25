@@ -25,6 +25,9 @@ from src.literature_review.documents import (
 from src.literature_review.models import CandidateStatus
 from src.literature_review.models import WorkflowStage
 from src.literature_review.orchestrator import Orchestrator
+from src.literature_review.observability import track_agent
+from src.literature_review.workflow.research_loop import assess_panel, record_corpus, research_progress
+from src.literature_review.workflow.research_stages import proposal_result
 from src.literature_review.plugins import AgentFactory, build_agent_factory
 from src.literature_review.workflow.engine import (
     RetryableStageError,
@@ -171,6 +174,7 @@ class ApprovalGateHandler:
         )
         if not records:
             raise StageWaitingError("Approve at least one paper or retry discovery before drafting.")
+        record_corpus(context, records)
         return StageResult(
             next_stage=(
                 WorkflowStage.ACQUIRING_DOCUMENTS
@@ -192,9 +196,36 @@ class DocumentAcquisitionHandler:
         papers = load_papers(corpus_path)
         outputs: dict[str, Any] = {}
         manifest = []
+        run_id = context.run.run_id
+        existing = {}
+        # Even a round with no approved additions revisits acquisition.
+        if context.runtime_config.get("research_budget") and context.workflow_store.get_checkpoint(
+            run_id, WorkflowStage.INDEXING_EVIDENCE
+        ):
+            existing = {
+                doc.citation_key: doc
+                for doc in context.workflow_store.list_documents(run_id)
+                if doc.status in {
+                    DocumentStatus.ACQUIRED, DocumentStatus.PARSED, DocumentStatus.LOW_QUALITY,
+                }
+            }
         for paper in papers:
             if context.is_cancelled():
                 break
+            previous = existing.get(paper["citation_key"])
+            if previous is not None:
+                from hashlib import sha256
+                from src.literature_review.documents import resolve_pdf_url
+
+                if (previous.access_method == "downloaded"
+                        and previous.source_url != resolve_pdf_url(paper)):
+                    raise ValueError(f"PDF source changed for {previous.citation_key}")
+                pdf = context.artifact_store.read_bytes(run_id, previous.relative_path)
+                if sha256(pdf).hexdigest() != previous.sha256:
+                    raise ValueError(f"PDF SHA-256 mismatch for {previous.citation_key}")
+                outputs[previous.relative_path] = pdf
+                manifest.append(previous.to_dict())
+                continue
             result = self.acquirer.acquire(
                 context.run.run_id,
                 paper,
@@ -210,7 +241,7 @@ class DocumentAcquisitionHandler:
         outputs["evidence/document_manifest.json"] = {
             "document_count": len(manifest),
             "acquired_count": sum(
-                item["status"] == DocumentStatus.ACQUIRED.value for item in manifest
+                item["status"] in {"acquired", "parsed", "low_quality"} for item in manifest
             ),
             "documents": manifest,
         }
@@ -232,6 +263,12 @@ class EvidenceIndexingHandler:
     def __call__(self, context: StageContext) -> StageResult:
         outputs: dict[str, Any] = {}
         summaries = []
+        run_id = context.run.run_id
+        parsed_hashes = {}
+        if context.runtime_config.get("research_budget"):
+            previous = context.workflow_store.get_checkpoint(run_id, WorkflowStage.INDEXING_EVIDENCE)
+            if previous and previous.status == "completed":
+                parsed_hashes = previous.output_artifact_hashes
         for document in context.workflow_store.list_documents(context.run.run_id):
             if context.is_cancelled():
                 break
@@ -249,6 +286,26 @@ class EvidenceIndexingHandler:
             )
             if digest != document.sha256:
                 raise ValueError(f"PDF SHA-256 mismatch for {document.citation_key}")
+            parsed_path = f"evidence/parsed/{document.citation_key}.json"
+            # Reuse only committed parses. Interrupted writes still need replay below.
+            if (
+                replay and parsed_path in parsed_hashes
+                and context.artifact_store.exists(run_id, parsed_path)
+                and context.artifact_store.hash_file(run_id, parsed_path) == parsed_hashes[parsed_path]
+            ):
+                cached = context.artifact_store.read_json(run_id, parsed_path)
+                chunks = context.workflow_store.list_evidence_chunks(
+                    run_id, citation_key=document.citation_key
+                )
+                missing_chunks = not chunks and any(page["text"].strip() for page in cached["pages"])
+                if cached["document"] == document.to_dict() and not missing_chunks:
+                    outputs[parsed_path] = cached
+                    summaries.append({
+                        **document.to_dict(),
+                        "chunk_count": len(chunks),
+                        "quality_warnings": cached["quality_warnings"],
+                    })
+                    continue
             if replay:
                 source = replace(
                     document,
@@ -282,7 +339,6 @@ class EvidenceIndexingHandler:
                 summaries.append(failed.to_dict())
                 continue
             context.workflow_store.replace_document_with_chunks(parsed.document, chunks)
-            parsed_path = f"evidence/parsed/{parsed.document.citation_key}.json"
             outputs[parsed_path] = parsed.to_dict()
             summaries.append(
                 {
@@ -333,6 +389,16 @@ class DraftingHandler:
         return self
 
     def __call__(self, context: StageContext) -> StageResult:
+        budget = context.runtime_config.get("research_budget")
+        if budget:
+            progress = research_progress(context.workflow_store, context.run.run_id)
+            rounds = progress["rounds"]
+            if rounds and rounds[-1]["status"] in ("pending", "approved"):
+                # A committed proposal is authoritative even if the process died
+                # before writing its stage checkpoint. Do not repeat paid roles.
+                event = next(e for e in reversed(context.workflow_store.list_events(context.run.run_id))
+                             if e.event_type == "research_proposed")
+                return proposal_result(dict(event.payload), budget["mode"])
         attempt_id = _next_agent_attempt(context)
         attempt_path = f"agent_runs/{attempt_id}"
         output_dir = context.artifact_store.path_for(context.run.run_id, attempt_path)
@@ -399,8 +465,29 @@ class DraftingHandler:
                 "defer_evaluation",
             ):
                 kwargs["defer_evaluation"] = True
+            if budget:
+                def analyze(papers, draft, review):
+                    return assess_panel(context, papers, draft, review)
+
+                kwargs["assess_research"] = analyze
+                if progress["rounds"]:
+                    kwargs["initial_review_feedback"] = {
+                        **kwargs.get("initial_review_feedback", {}),
+                        "research_gaps": progress["gaps"],
+                        "research_stop_reason": progress["stop_reason"],
+                    }
             orchestrator = self.orchestrator_factory(**kwargs)
-            orchestrator_result = orchestrator.run()
+            orchestrator_result = (
+                orchestrator.run(max_revision_loops=budget["max_revisions"])
+                if budget else orchestrator.run()
+            )
+            if orchestrator_result.get("status") == "research_proposed" and budget:
+                context.artifact_store.write_json(
+                    context.run.run_id, f"{attempt_path}/manifest.json",
+                    {"attempt_id": attempt_id, "status": "research_proposed",
+                     "workflow_stage": WorkflowStage.DRAFTING.value},
+                )
+                return proposal_result(orchestrator_result["proposal"], budget["mode"])
         except BaseException as exc:
             context.artifact_store.write_json(
                 context.run.run_id,
@@ -498,6 +585,11 @@ class DraftingHandler:
             },
         )
 
+        if budget:
+            progress = research_progress(context.workflow_store, context.run.run_id)
+            artifacts["research/summary.json"] = {
+                key: progress[key] for key in ("budget", "rounds", "gaps", "stop_reason")
+            }
         return StageResult(
             next_stage=(
                 WorkflowStage.CLAIM_VERIFICATION
@@ -752,20 +844,16 @@ class EvaluationHandler:
 
         record("agent_started")
         try:
-            if _accepts_keyword(evaluate, "evidence_context"):
+            options = {"evidence_context": evidence_context} if _accepts_keyword(
+                evaluate, "evidence_context"
+            ) else {}
+            with track_agent("evaluation_reflection"):
                 report = evaluate(
                     search_report,
                     review_report,
                     final_verification,
                     revision_log,
-                    evidence_context=evidence_context,
-                )
-            else:
-                report = evaluate(
-                    search_report,
-                    review_report,
-                    final_verification,
-                    revision_log,
+                    **options,
                 )
             if not isinstance(report, dict):
                 raise TypeError("evaluation agent must return an object")

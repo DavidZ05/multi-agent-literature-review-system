@@ -25,6 +25,7 @@ from src.literature_review.cli_options import (
 from src.literature_review.config import AgentConfigurationError, AgentRuntimeConfig
 from src.literature_review.corpus import load_papers
 from src.literature_review.discovery import ApprovalService
+from src.literature_review.discovery.budget import ResearchBudget
 from src.literature_review.documents.service import DocumentImportService
 from src.literature_review.exporting import export_audit_bundle
 from src.literature_review.models import CandidateStatus, RunStatus, WorkflowStage
@@ -39,6 +40,7 @@ from src.literature_review.plugins import (
 from src.literature_review.profiles import ReviewProfile
 from src.literature_review.runtime import (
     build_engine,
+    load_resume_budget,
     load_resume_full_text,
     load_resume_profile,
     load_resume_query_texts,
@@ -65,12 +67,22 @@ from src.literature_review.workbench.discovery_service import (
     require_discovery_ready,
 )
 from src.literature_review.workbench.jobs import WorkflowJobManager
+from src.literature_review.workbench.research_service import (
+    EMPTY_SEED,
+    ResearchApprovalRequired,
+    enabled_budget,
+    record_research_decision,
+    require_idle,
+    require_initial_discovery,
+    require_research_ready,
+)
 from src.literature_review.workbench.server import create_workbench_server
 from src.literature_review.workbench.service import (
     RunDeletionConflictError,
     RunNotDeletableError,
     WorkbenchService,
 )
+from src.literature_review.workflow.research_loop import research_progress
 
 
 def _print_json(value: Any, *, stream: Any | None = None) -> None:
@@ -127,7 +139,9 @@ def _approved_plan(args: argparse.Namespace) -> ReviewProfile | None:
 
 def _start_corpus(args: argparse.Namespace, plan: ReviewProfile | None) -> Path:
     corpus = args.corpus
-    if corpus is None and (plan is None or plan.profile == "memory"):
+    if corpus is None and args.research_mode != "off":
+        corpus = EMPTY_SEED
+    elif corpus is None and (plan is None or plan.profile == "memory"):
         corpus = _default_corpus_path()
     return resolve_plan_corpus(plan, corpus, args.discover)
 
@@ -271,6 +285,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             _preview_plan(args)
             return 0
         if args.command == "start":
+            budget = enabled_budget(
+                ResearchBudget.from_dict({
+                    key.removeprefix("research_"): value
+                    for key, value in vars(args).items()
+                    if key.startswith("research_") and value is not None
+                }),
+                args.discover,
+            )
             review_profile = _approved_plan(args)
             corpus = _start_corpus(args, review_profile)
     except (OSError, TypeError, ValueError) as exc:
@@ -313,6 +335,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "events":
             _print_json([event.to_dict() for event in store.list_events(args.run_id)])
+            return 0
+        if args.command == "research-progress":
+            store.get_run(args.run_id)
+            _print_json(research_progress(store, args.run_id))
+            return 0
+        if args.command == "research-decide":
+            decision = record_research_decision(
+                store,
+                ActivityCoordinator.for_artifact_root(args.artifacts),
+                args.run_id,
+                plan_id=args.plan_id,
+                action=args.action,
+            )
+            _print_json(decision)
             return 0
         if args.command == "discovery-attempts":
             _print_json(
@@ -456,6 +492,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             try:
                 with reservation.activate():
                     stored_run = store.get_run(args.run_id)
+                    require_idle(store, args.run_id)
+                    require_research_ready(store, stored_run)
                     if (
                         stored_run.current_stage
                         == WorkflowStage.AWAITING_CORPUS_APPROVAL
@@ -475,6 +513,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         args.run_id,
                     )
                     review_profile = load_resume_profile(artifact_store, args.run_id)
+                    budget = enabled_budget(
+                        load_resume_budget(artifact_store, args.run_id), enabled
+                    )
                     engine = build_engine(
                         store,
                         args.artifacts,
@@ -484,6 +525,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         query_texts=query_texts,
                         full_text_enabled=full_text_enabled,
                         review_profile=review_profile,
+                        **({"research_budget": budget} if budget else {}),
                     )
                     run = engine.resume(args.run_id)
             finally:
@@ -507,6 +549,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 max_results=args.max_results,
                 query_texts=tuple(args.query),
                 review_profile=review_profile,
+                **({"research_budget": budget} if budget else {}),
             )
             run = engine.start(args.topic, corpus)
         elif args.command == "retry-discovery":
@@ -521,6 +564,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             ).reserve_resume(args.run_id)
             try:
                 with reservation.activate():
+                    require_idle(store, args.run_id)
+                    require_initial_discovery(store, store.get_run(args.run_id))
                     run = retry_discovery(
                         store,
                         args.artifacts,
@@ -538,6 +583,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise AssertionError(f"unhandled command: {args.command}")
         _print_json(run.to_dict())
         return 0
+    except ResearchApprovalRequired as exc:
+        _print_json(
+            {"error": "research_approval_required", "run_id": exc.run_id, "message": str(exc)},
+            stream=sys.stderr,
+        )
+        return 3
     except PendingCandidatesError as exc:
         _print_json(
             {
@@ -626,7 +677,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             stream=sys.stderr,
         )
         return 2
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, TypeError, ValueError) as exc:
         _print_json(
             {"error": "invalid_request", "message": str(exc)},
             stream=sys.stderr,

@@ -26,6 +26,13 @@ flowchart TD
     DE -->|Domain review| F
     SM -->|Structure review| F
     F -->|Revision plan| O{Orchestrator}
+    O -->|Evidence gap and budget| M{Query mode}
+    M -->|Manual| J{Human query decision}
+    J -->|Approve then resume| K[Supplemental discovery]
+    J -->|Decline then resume| S
+    M -->|Auto| K
+    K -->|New candidates| C
+    K -->|No new candidates or limit reached| S
     O -->|Revise with panel feedback| D
     O -->|Stalled or exhausted| X[Stop for review]
     O -->|Accepted draft| G[Polisher]
@@ -77,9 +84,23 @@ arrows show data dependencies, not parallel execution.
 | Domain Expert | Draft, approved papers and search report | `domain_review.json` |
 | Structure Mentor | Draft | `structure_review.json` |
 
-The result is `revision_plan.json`. Writer can revise twice. An identical
-rejected draft or exhausted limit stops the run without a successful survey.
-The synthesizer does not initiate another search.
+The result is `revision_plan.json`. Writer can revise twice by default.
+An identical rejected draft or exhausted revision limit stops the run
+without a successful survey. The synthesizer does not initiate another search.
+
+## Supplemental discovery
+
+When [supplemental research](supplemental-discovery.md) is enabled, the
+orchestrator checks for missing evidence after panel review and before
+polishing. Missing or unknown citations, unsupported claims and missing
+sections must be addressed first. A writing gap alone cannot trigger a search.
+
+Manual proposals wait at `awaiting_research_approval`. A decision applies
+only to that proposal and takes effect on resume. Auto mode goes directly
+to `supplemental_discovery`. The budget is checked before searching in
+either mode. New candidates go back to human corpus review. When there
+are none, or when a proposal is declined, drafting continues with the
+existing corpus. No stop reason counts as a successful review.
 
 ## Polish and final verification
 

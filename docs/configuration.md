@@ -81,6 +81,40 @@ Temperatures must be between `0.0` and `2.0`; timeouts must be between `1` and
 `600` seconds. Model API redirects are rejected so authenticated requests are
 not forwarded to another location; configure the final endpoint directly.
 
+## Model Pricing and Usage
+
+Set `LITERATURE_REVIEW_PRICING_JSON` in the process environment before
+starting or resuming an API run. Match each effective model name exactly,
+including overrides. For the multi-agent example above, an illustrative
+price table is:
+
+```bash
+export LITERATURE_REVIEW_PRICING_JSON='{"default-model":{"input":1,"output":4},"writer-model":{"input":2.5,"output":10},"polish-model":{"input":1,"output":2}}'
+```
+
+Use finite, nonnegative JSON numbers in USD per million tokens for both
+`input` and `output`. Strings and booleans are invalid. The estimate is
+`(input_tokens * input + output_tokens * output) / 1000000`. For example,
+1,000 input and 500 output tokens for the example Writer cost USD 0.0075.
+Only include model IDs and rates, never credentials.
+
+The client accepts nonnegative integer counts in `usage.prompt_tokens`
+and `usage.completion_tokens` (or `input_tokens` and `output_tokens`).
+Malformed pricing, missing model entries or incomplete usage leave cost
+unknown without discarding an otherwise valid response. A missing measure
+makes its aggregate `null`, not a sum over just the known calls. An
+interrupted API request can also leave cost unknown. Pricing is applied
+when usage is recorded; later edits cannot reprice past events.
+
+Inspect `literature-review research-progress RUN_ID` for run totals and
+`usage.agents`. Active time excludes human waits. A positive
+`--research-max-cost-usd` checks estimated run cost before allowing
+another supplemental search. Unknown cost blocks that search when capped.
+Without a cap, unknown pricing alone does not block it. Neither the cap nor
+`--research-timeout-minutes` terminates ordinary model calls. Use
+`AGENT_TIMEOUT_SECONDS` for request timeouts and provider controls for
+billing limits. See [supplemental discovery](discovery.md#supplemental-discovery).
+
 ## Literature Provider Credentials
 
 arXiv requires no key. Semantic Scholar supports limited anonymous use; add a

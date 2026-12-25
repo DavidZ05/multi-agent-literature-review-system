@@ -8,6 +8,10 @@ from src.literature_review.models import (
     ResearchRun,
 )
 from src.literature_review.storage import SQLiteWorkflowStore
+from src.literature_review.workbench.commands import (
+    equivalent_command,
+    scoped_command_arguments,
+)
 from src.literature_review.workbench.deletion import ArtifactDeletionManager
 from src.literature_review.workbench.discovery_service import (
     DiscoveryWorkbenchService,
@@ -17,12 +21,14 @@ from src.literature_review.workbench.evidence_service import (
     EvidenceWorkbenchService,
 )
 from src.literature_review.workbench.export_service import ExportWorkbenchService
+from src.literature_review.workbench.research_service import record_research_decision
 from src.literature_review.workbench.run_service import (
     RunDeletionConflictError,
     RunDeletionRollbackError,
     RunNotDeletableError,
     RunWorkbenchService,
 )
+from src.literature_review.workflow.research_loop import research_progress
 
 
 class WorkbenchService:
@@ -61,6 +67,24 @@ class WorkbenchService:
         return self._runs.get_run_detail(
             run_id, include_empty_plan_details=self.include_empty_plan_details
         )
+
+    def decide_research(
+        self, run_id: str, *, plan_id: str, action: str
+    ) -> dict[str, object]:
+        decision = record_research_decision(
+            self.store, self._runs.activity, run_id, plan_id=plan_id, action=action
+        )
+        return {
+            "decision": decision,
+            "research_progress": research_progress(self.store, run_id),
+            "equivalent_command": equivalent_command(
+                *scoped_command_arguments(self.store, self.artifact_root),
+                "research-decide",
+                run_id,
+                f"--plan-id={plan_id}",
+                f"--action={action}",
+            ),
+        }
 
     def decide_evidence(
         self,

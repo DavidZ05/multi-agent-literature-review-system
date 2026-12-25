@@ -620,6 +620,28 @@ class SQLiteWorkflowStore(SQLiteJobRepositoryMixin, SQLiteEvidenceRepositoryMixi
         )
         return WorkflowEvent(event_id, run_id, event_type, stage, payload, created_at)
 
+    def decide_research_plan(self, run_id: str, plan_id: str, action: str) -> WorkflowEvent:
+        """Serialize competing CLI / Workbench decisions against the current proposal."""
+        stage = WorkflowStage.AWAITING_RESEARCH_APPROVAL
+        if action not in ("approve", "decline"):
+            raise ValueError("expected approve or decline")
+        with self._connection() as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            latest = connection.execute(
+                """SELECT event_type, payload_json FROM workflow_events JOIN runs USING(run_id)
+                   WHERE run_id=? AND status=? AND current_stage=?
+                   AND event_type IN ('research_proposed','research_decided')
+                   ORDER BY event_id DESC LIMIT 1""",
+                (run_id, RunStatus.WAITING.value, stage.value),
+            ).fetchone()
+            if (not latest or latest["event_type"] != "research_proposed"
+                    or json.loads(latest["payload_json"])["plan_id"] != plan_id):
+                raise ValueError("research plan is stale or already decided")
+            return self._insert_event(
+                connection, run_id, "research_decided",
+                {"action": action, "plan_id": plan_id}, stage,
+            )
+
     def list_events(self, run_id: str) -> list[WorkflowEvent]:
         self._require_run(run_id)
         with self._connection() as connection:

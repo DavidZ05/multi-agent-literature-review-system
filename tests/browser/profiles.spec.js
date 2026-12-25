@@ -196,7 +196,7 @@ test("saved plan and agent history survive resume but never follow a different r
   });
 
   await page.goto("/?run=run_heat");
-  await page.locator("#research-plan summary").click();
+  await page.getByRole("tab", { name: "Research plan" }).click();
   await expect(page.locator("#plan-profile")).toHaveText("Custom");
   const saved = page.locator("#saved-plan-fields");
   await expect(saved).toContainText(plan.questions[0]);

@@ -58,6 +58,8 @@ class WorkflowStage(str, Enum):
     ACQUIRING_DOCUMENTS = "acquiring_documents"
     INDEXING_EVIDENCE = "indexing_evidence"
     DRAFTING = "drafting"
+    AWAITING_RESEARCH_APPROVAL = "awaiting_research_approval"
+    SUPPLEMENTAL_DISCOVERY = "supplemental_discovery"
     REVIEWING = "reviewing"
     REVISING = "revising"
     POLISHING = "polishing"

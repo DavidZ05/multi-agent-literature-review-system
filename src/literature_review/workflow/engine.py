@@ -192,11 +192,14 @@ class PersistentWorkflowEngine:
                 "topic": run.topic,
                 "request_artifact": record.relative_path,
                 "request_sha256": record.sha256,
+                **({"research_budget": self.runtime_config["research_budget"],
+                    "seed_sha256": self._hash_path(resolved_corpus)}
+                   if "research_budget" in self.runtime_config else {}),
                 **({"plan_sha256": self.review_profile.fingerprint} if self.review_profile else {}),
             }
 
         create_with_event = getattr(self.workflow_store, "create_run_with_event", None)
-        if self.review_profile is not None and callable(create_with_event):
+        if (self.review_profile is not None or "research_budget" in self.runtime_config) and callable(create_with_event):
             create_with_event(run, prepare_request)
         else:
             self.workflow_store.create_run(run)
@@ -214,6 +217,21 @@ class PersistentWorkflowEngine:
         if run.status in self._TERMINAL_STATUSES:
             return run
         verify_approved_plan(self.workflow_store, self.artifact_store, run, self.review_profile)
+        created = next((event.payload for event in self.workflow_store.list_events(run_id)
+                        if event.event_type == "run_created"), {})
+        budget = created.get("research_budget")
+        if budget != self.runtime_config.get("research_budget"):
+            raise ValueError("resume requires the original research budget")
+        if budget:
+            if self._hash_path(self._corpus_path(run_id)) != created.get("seed_sha256"):
+                raise ValueError("seed corpus changed during research; restore it or start a new run")
+            saved = self._request(run_id)["runtime_config"]
+            if (self.artifact_store.hash_file(run_id, "inputs/research_request.json")
+                    != created.get("request_sha256")
+                    or any(self.runtime_config.get(k) != saved.get(k) for k in (
+                        "discovery_providers", "discovery_enabled", "full_text_enabled",
+                    ))):
+                raise ValueError("approved research request has changed")
         if run.status in {
             RunStatus.PAUSED,
             RunStatus.WAITING,
@@ -284,7 +302,9 @@ class PersistentWorkflowEngine:
                 _cancellation_check=lambda: self._is_cancelled(run_id),
             )
             try:
-                result = handler(context)
+                from src.literature_review.observability import track_stage
+                with track_stage(self.workflow_store, run_id, stage):
+                    result = handler(context)
                 require_transition(stage, result.next_stage)
                 if self._is_cancelled(run_id):
                     return self.workflow_store.get_run(run_id)
@@ -436,12 +456,20 @@ class PersistentWorkflowEngine:
                         waiting_reason = "discovery produced no candidate papers"
             elif next_stage == WorkflowStage.AWAITING_EVIDENCE_REVIEW:
                 waiting_reason = "claim-level evidence review required"
+            elif next_stage == WorkflowStage.AWAITING_RESEARCH_APPROVAL:
+                waiting_reason = "supplemental query approval required"
         evidence_revision_requested = (
             run.current_stage == WorkflowStage.AWAITING_EVIDENCE_REVIEW
             and next_stage == WorkflowStage.DRAFTING
         )
+        corpus_version = run.corpus_version
+        if run.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL and "research_budget" in self.runtime_config:
+            from src.literature_review.workflow.research_loop import research_progress
+            rounds = research_progress(self.workflow_store, run.run_id)["rounds"]
+            corpus_version = 1 + sum(bool(item["added_papers"]) for item in rounds)
         advanced = replace(
             run,
+            corpus_version=corpus_version,
             current_stage=next_stage,
             status=RunStatus.WAITING if waiting_reason is not None else run.status,
             # Writer's inner loop is counted separately in revision_log.json.
@@ -558,11 +586,21 @@ class PersistentWorkflowEngine:
         paths = ()
         if run.current_stage == WorkflowStage.DRAFTING:
             paths = ("evidence/revision_feedback.json",)
-        return {
+        hashes = {
             path: self.artifact_store.hash_file(run.run_id, path)
             for path in paths
             if self.artifact_store.exists(run.run_id, path)
         }
+        if "research_budget" in self.runtime_config:
+            events = self.workflow_store.list_events(run.run_id)
+            # An interrupted proposal can already exist when Drafting restarts.
+            # Never replay its outbound edge after the decision or termination.
+            changes = [e for e in events if e.event_type in (
+                "research_proposed", "research_decided", "research_corpus", "research_stopped"
+            )]
+            if changes:
+                hashes["research_state"] = str(changes[-1].event_id)
+        return hashes
 
     def _checkpoint_is_reusable(
         self,
@@ -590,7 +628,7 @@ class PersistentWorkflowEngine:
         hashes = {}
         for relative_path, content in outputs.items():
             # Planning may replay under different settings. Keep the creation pin intact.
-            if self.review_profile is not None and relative_path == "inputs/research_request.json":
+            if (self.review_profile is not None or "research_budget" in self.runtime_config) and relative_path == "inputs/research_request.json":
                 hashes[relative_path] = self.artifact_store.hash_file(run_id, relative_path)
                 continue
             if isinstance(content, str):
