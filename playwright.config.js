@@ -7,7 +7,7 @@ const browserUse = process.env.PLAYWRIGHT_CHANNEL
 
 module.exports = defineConfig({
   testDir: "./tests/browser",
-  testMatch: ["workbench.spec.js", "profiles.spec.js", "research.spec.js"],
+  testMatch: ["workbench.spec.js", "profiles.spec.js", "research.spec.js", "evidence.spec.js"],
   fullyParallel: false,
   workers: 1,
   timeout: 30_000,

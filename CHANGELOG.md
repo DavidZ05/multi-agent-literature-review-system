@@ -4,6 +4,28 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.9.2
+
+### Added
+
+- Clause-level evidence review with sentence provenance, citation-scoped
+  BM25 retrieval, reranking and optional similarity scoring.
+- Opt-in hybrid verification and independent adjudication. Model verdicts
+  require grounded quotes and cannot override local evidence blockers.
+  Verified model responses can be reused after interruption.
+- Bilingual Evidence Review tab with coverage, passage inspection, conflict
+  acknowledgement and bounded supplemental search requests. New papers still
+  require human approval.
+- Offline benchmark with 36 labeled synthetic examples and baseline comparison.
+
+### Changed
+
+- PDF imports stage replacement evidence before publishing refreshed results.
+  Stale decisions cannot approve changed evidence. Human-requested evidence
+  revisions are limited to two per run, separate from panel revisions.
+- Full-text runs default to local verification. Existing runs without saved
+  verification settings stay deterministic; no database migration is needed.
+
 ## 0.9.1
 
 ### Added

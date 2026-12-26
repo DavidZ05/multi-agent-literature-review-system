@@ -17,8 +17,12 @@
   query approval, usage and stop reasons in [v0.9.1](../site/releases/v0.9.1.md).
 - [`discovery.md`](discovery.md): candidate approval, initial retries,
   Workbench JSON, supplemental recovery and topic scope.
-- [`evidence_verification.md`](evidence_verification.md): PDF acquisition,
-  claim evidence decisions, document replacement, and audit export.
+- [Claim verification](../site/claim-verification.md): Workbench walkthrough
+  and [v0.9.2 release notes](../site/releases/v0.9.2.md).
+- [`evidence_verification.md`](evidence_verification.md): retrieval, hybrid
+  verification, evidence decisions, PDF replacement and audit export.
+- [Offline benchmark](../benchmarks/claim_verification/README.md): synthetic
+  claim and attribution checks, metrics and baseline comparison.
 - [`workflow_design.md`](workflow_design.md): current workflow semantics,
   failure policy, evidence gate, and audit contract.
 - [`plugin_development.md`](plugin_development.md): provider and agent plugin

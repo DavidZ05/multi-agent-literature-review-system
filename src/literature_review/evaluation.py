@@ -37,7 +37,7 @@ class EvaluationReflectionAgent(RuntimeAwareAgent):
                     "review_report": review_report,
                     "final_verification": final_verification,
                     "revision_log": revision_log,
-                    "evidence_context": evidence_context,
+                    "evidence_context": _evidence_summary(evidence_context),
                 },
             )
             scores = _scores(response)
@@ -222,6 +222,20 @@ def _scores(response: dict[str, Any]) -> dict[str, float]:
     return scores
 
 
+def _evidence_summary(context):
+    """Do not forward source passages or private decision reasons to the reflection API."""
+    if context is None:
+        return None
+    report = context.get("claim_verification") or {}
+    review = context.get("human_review") or {}
+    fields = ("accepted", "metrics", "blocking_count", "verification_count", "status_counts")
+    return {
+        "status": _evidence_status(context),
+        "claim_verification": {k: report[k] for k in fields if k in report},
+        "human_review": {"status": review["status"]} if "status" in review else None,
+    }
+
+
 def _evidence_status(evidence_context: dict[str, Any] | None) -> str | None:
     if evidence_context is None:
         return None
@@ -233,6 +247,8 @@ def _evidence_alignment_score(evidence_context: dict[str, Any]) -> float:
     status = _evidence_status(evidence_context)
     if status == "accepted_with_documented_risk":
         return 3.0
+    if status == "accepted_with_acknowledged_conflict":
+        return 4.0
     if isinstance(status, str) and status.startswith("accepted"):
         return 5.0
     return 2.0

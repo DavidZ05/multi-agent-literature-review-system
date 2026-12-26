@@ -108,9 +108,9 @@ class RunWorkbenchService:
             self.artifact_root = configured_root.expanduser().resolve()
             self.deletion_manager = ArtifactDeletionManager(self.artifact_root)
         self.activity = ActivityCoordinator.for_artifact_root(self.artifact_root)
-        self.evidence_presenter = EvidencePresenter(store)
         self.output_presenter = OutputPresenter(self.artifact_root)
         self.runtime_diagnostics = RuntimeDiagnostics(self.artifact_root)
+        self.evidence_presenter = EvidencePresenter(store, self.runtime_diagnostics.artifacts)
         self.discovery_diagnostics = DiscoveryDiagnostics(self.runtime_diagnostics)
 
     def list_runs(self) -> list[dict[str, object]]:

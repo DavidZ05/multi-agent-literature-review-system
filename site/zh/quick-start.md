@@ -90,7 +90,28 @@ literature-review cancel RUN_ID
 
 初次检索候选数为零时，恢复筛选检查点也会停在人工审批阶段。确认种子库适合当前主题后，再点击“继续运行”。后台任务完成时，工作台会保留你正在查看的任务和审批表单。
 
-启用全文核验后，系统会检查论断中的数字与原文是否一致。润色调换比较起止值时，系统会回退并重新核验原稿。详见 [v0.8.2 更新说明](../releases/v0.8.2.md)。
+## 全文核验与证据审批
+
+新建任务时启用全文核验，在“论断核验模式”中选择“确定性核验”（`deterministic`）。也可以运行：
+
+```bash
+literature-review start --topic "Memory-Augmented LLM Agents" \
+  --corpus data/papers.json --full-text --verification-mode deterministic
+literature-review evidence RUN_ID
+```
+
+下载 PDF 可能需要联网。默认核验在本地进行，只从该条引用对应的论文中检索段落。系统先用 BM25 选出最多 10 段，重排后保留最多 5 段，默认核验前 3 段。`EVIDENCE_TOP_K` 可设为 1–5。
+
+混合模式（`hybrid`）需要全文核验和模型凭据，会把论断、引用键和选中的原文片段发送给模型服务。`hybrid_adjudication` 在判断不一致或模型不确定时另请模型独立复核。两者都不能推翻本地拦截。启动时明确选择的模式优先于 `CLAIM_VERIFICATION_MODE`。恢复时沿用原配置和提示词校验值，旧任务沿用规则核验。
+
+任务停在 `awaiting_evidence_review` 时，在“论断证据审查”中选中论断，对照原句、引文和页码。覆盖率按需要引用的论断计算，每条取最差结果；即使覆盖率为 100%，仍可能有待处理的跨论文分歧。
+
+- `require_revision`：要求改写或删除问题论断。每个任务最多两轮人工证据修订。
+- `accept_risk`：仅当该论断的所有阻塞项都是全文不可用时，才可记录风险。也可先导入合法取得的 PDF，再刷新核验结果。
+- `request_search`：仅当所有阻塞项都是未找到证据或仅部分支持，且已开启补充研究并有剩余额度时可用。手动模式需另批检索式，新增论文始终需要人工审批。
+- `acknowledge_conflict`：仅当所有阻塞项各有原文支持、但研究之间存在分歧时可用。不能用它跳过与原文矛盾的论断。
+
+填写理由，保存决定后再点“继续运行”或执行 `literature-review resume RUN_ID`。导入 PDF 后若核验指纹变化，旧决定不再生效。具体步骤见[证据核验指南](../claim-verification.md)。
 
 ## API 模式
 
@@ -121,6 +142,7 @@ export LITERATURE_REVIEW_PRICING_JSON='{"example-model":{"input":2.5,"output":10
 
 ## 继续阅读
 
+- [v0.9.2 更新说明](../releases/v0.9.2.md)
 - [v0.9.1 更新说明](../releases/v0.9.1.md)
 - [完整工作流](../workflow.md)
 - [可靠性与审计](../reliability.md)

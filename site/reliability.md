@@ -9,7 +9,7 @@
 | Citation-key validation | Whether each key belongs to the approved corpus |
 | Writer revision loop | Blocking feedback, repeated drafts and revision limits |
 | Post-polish verification | Citation order, headings, references and selected factual terms |
-| Evidence review | Term coverage, numerical agreement and possible conflicts in the cited passage |
+| Evidence review | Citation-scoped passage checks, optional semantic judgments and possible cross-study conflicts |
 
 ## Durable artifacts
 
@@ -32,11 +32,17 @@ zero and cannot establish remaining credit. Check
 
 ## Full-text evidence verification
 
-PDF verification is opt-in and citation-scoped. Imported PDFs are validated,
-parsed, chunked with provenance, and matched against claims associated with that
-citation. Human decisions apply to the fingerprints of the blocking verification
-results reviewed. Risk acceptance requires every blocker for the claim to be
-`full_text_unavailable`.
+Use [claim verification](claim-verification.md) to inspect the source pages,
+rules, checked quotations and potential conflicts behind a decision. Importing
+a PDF can change verification fingerprints. A decision applies only to the
+exact set of blockers reviewed. Refresh before deciding and resume separately.
+
+On retry, a completed semantic or adjudication assessment can be reused when
+the role, claim, citation, passages and settings match and the checkpoint
+hash verifies. A request interrupted before saving can be sent again.
+Resume checks the original settings, including model and prompt hashes.
+Restore the original configuration and prompt versions, or start a new run
+to change them. Older runs without verification settings stay deterministic.
 
 !!! note "Numerical checks"
     A claim of 92% requires matching evidence. A passage reporting only 12%

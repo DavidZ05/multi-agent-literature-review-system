@@ -82,6 +82,26 @@ If a proposal appears after drafting, inspect the queries, approve or decline,
 then select **Resume**. No proposal is needed if the evidence already covers
 the topic.
 
+## Check the cited passages
+
+In the Workbench, enable full text and choose **Deterministic** under
+**Claim verification mode**. The equivalent seed-only example is:
+
+```bash
+literature-review start --topic "Memory-Augmented LLM Agents" \
+  --corpus data/papers.json --full-text --verification-mode deterministic
+literature-review evidence RUN_ID
+```
+
+PDF acquisition can contact publishers. The default verifier checks passages
+locally. With [credentials](configuration.md#claim-verification), selecting
+`hybrid` or `hybrid_adjudication` sends claims and passages to the configured
+model service. Neither mode can waive a local failure.
+
+At `awaiting_evidence_review`, open **Claim evidence review**, select a claim
+and compare its wording with the cited pages. [Resolve blockers](claim-verification.md)
+and select **Resume**. Saving a decision alone does not continue the run.
+
 ## Next steps
 
 - [Set search limits and inspect research progress](supplemental-discovery.md)

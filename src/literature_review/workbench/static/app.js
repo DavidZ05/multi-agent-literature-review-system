@@ -158,6 +158,27 @@
       drafting: "Drafting", reviewing: "Reviewing", revising: "Revising",
       polishing: "Polishing", final_verification: "Final verification", evaluating: "Evaluating",
       evidenceReview: "Claim evidence review", claim: "Claim", citation: "Citation", pages: "Pages",
+      evidenceTab: "Evidence Review", backToClaims: "Back to claims", sourceSentence: "Source sentence",
+      verificationMode: "Claim verification mode", verificationMode_deterministic: "Deterministic",
+      verificationMode_hybrid: "Hybrid", verificationMode_hybrid_adjudication: "Hybrid with adjudication",
+      verificationDisclosure: "Deterministic verification checks evidence locally. Both hybrid modes send claims and full-text excerpts to the configured model provider and require credentials.",
+      verification_uncertain: "Uncertain", verification_unverified: "Not verified",
+      allClaims: "All claims", needsReview: "Needs review", noMatches: "No claims match this filter.",
+      conflicts: "Conflicts", coverage: "Coverage", parsedDocuments: "Parsed PDFs", reviewed: "Reviewed",
+      clause: "Clause {number}", deterministic: "Deterministic", semantic: "Semantic", adjudication: "Adjudication",
+      exactQuote: "Exact quote", passage: "Evidence passage", crossStudy: "Cross-study conflict",
+      conflict_direction: "Different directions", conflict_value: "Different values",
+      conflictWarning: "Potential disagreement. Compare datasets, models, metrics and experimental conditions.",
+      requestSearch: "Request search", acknowledgeConflict: "Acknowledge conflict",
+      replaceSearch: "To replace the saved search request, enter a reason and select Require revision.",
+      searchUnavailable: "Supplemental search unavailable: {reason}.",
+      revisionLimit: "This run has used both evidence revisions.",
+      revisionRecovery: "Refresh the source documents or start a new run.",
+      evidenceChanged: "Evidence changed. Review the updated passages before deciding.",
+      evidenceStale: "Refresh failed. Decisions are paused until the latest evidence loads.",
+      resumeEvidence: "All decisions saved. Select Resume to continue.",
+      claim_factual: "Factual", claim_synthesis: "Synthesis", claim_opinion: "Opinion",
+      claim_transition: "Transition", claim_scope: "Scope",
       claimEvidence: "Claim evidence", noEvidenceClaims: "No claim evidence is available yet.",
       evidenceSummary: "{documents} documents · {claims} claims · {blocking} blocking",
       verification_supported: "Supported", verification_partially_supported: "Partially supported",
@@ -355,6 +376,27 @@
       drafting: "起草", reviewing: "审阅", revising: "修订",
       polishing: "润色", final_verification: "最终核验", evaluating: "评估",
       evidenceReview: "论断证据审查", claim: "论断", citation: "引用", pages: "页码",
+      evidenceTab: "证据审查", backToClaims: "返回论断列表", sourceSentence: "原始句子",
+      verificationMode: "论断核验模式", verificationMode_deterministic: "确定性核验",
+      verificationMode_hybrid: "混合核验", verificationMode_hybrid_adjudication: "混合核验与裁决",
+      verificationDisclosure: "确定性核验在本地检查证据。两种混合模式都会将论断和全文片段发送给已配置的模型服务商，需要提供访问凭据。",
+      verification_uncertain: "不确定", verification_unverified: "尚未核验",
+      allClaims: "全部论断", needsReview: "待审查", noMatches: "没有符合筛选条件的论断。",
+      conflicts: "冲突", coverage: "支持覆盖率", parsedDocuments: "已解析 PDF", reviewed: "已审查",
+      clause: "第 {number} 个分句", deterministic: "确定性核验", semantic: "语义核验", adjudication: "裁决",
+      exactQuote: "原文引句", passage: "证据片段", crossStudy: "跨研究冲突",
+      conflict_direction: "变化方向不同", conflict_value: "数值不同",
+      conflictWarning: "研究结果可能存在分歧。请比较数据集、模型、指标和实验条件。",
+      requestSearch: "请求补充检索", acknowledgeConflict: "确认冲突",
+      replaceSearch: "如需替换已保存的检索请求，请填写原因并选择“要求修订”。",
+      searchUnavailable: "无法补充检索：{reason}。",
+      revisionLimit: "本次运行已用完两次证据修订机会。",
+      revisionRecovery: "请更新来源文档或开始新运行。",
+      evidenceChanged: "证据已变化。请重新审查最新片段后再做决定。",
+      evidenceStale: "刷新失败。获取最新证据前暂时无法提交决定。",
+      resumeEvidence: "所有决定均已保存，请点击“继续运行”。",
+      claim_factual: "事实", claim_synthesis: "综合", claim_opinion: "观点",
+      claim_transition: "过渡", claim_scope: "范围",
       claimEvidence: "论断证据", noEvidenceClaims: "尚无可审查的论断证据。",
       evidenceSummary: "{documents} 份文档 · {claims} 条论断 · {blocking} 条阻塞",
       verification_supported: "已支持", verification_partially_supported: "部分支持",
@@ -436,6 +478,8 @@
     submittedResearch: null,
     selectedCandidateId: null,
     selectedClaimId: null,
+    evidenceFilter: "all",
+    evidenceChanged: false,
     filter: "pending",
     detailState: "empty",
     detailError: "",
@@ -769,6 +813,7 @@
     state.selectedRunId = runId;
     state.submittedResearch = null;
     state.view = "literature";
+    state.evidenceFilter = "all";
     storeSelectedRunId(runId);
     state.selectedCandidateId = null;
     state.selectedClaimId = null;
@@ -927,15 +972,21 @@
       const detail = await api(`/api/runs/${encodeURIComponent(runId)}`);
       if (!isCurrentRunRequest(runId, generation)) return;
       if (detail?.run?.run_id !== runId) throw new APIError("invalid_json", "Unexpected run detail");
+      const previous = selectedClaim();
       state.detail = detail;
       if (!hasResearchGate()) state.submittedResearch = null;
       state.detailState = "ready";
       state.detailError = "";
-      const evidenceClaims = detail.evidence && Array.isArray(detail.evidence.claims)
-        ? detail.evidence.claims : [];
-      if (!evidenceClaims.some((claim) => claim.claim_id === state.selectedClaimId)) {
+      const current = selectedClaim();
+      if (!current) {
         state.selectedClaimId = null;
         resetClaimForm();
+      } else if (previous && evidenceIdentity(previous) !== evidenceIdentity(current)) {
+        resetClaimForm();
+        state.evidenceChanged = true;
+      } else if (current.decision?.decision_id !== previous?.decision?.decision_id
+          || current.decision?.action !== previous?.decision?.action) {
+        byId("evidence-decision-reason").value = "";
       }
       renderAll();
       await loadCandidates(runId, state.filter, generation, { preserveSelection: true });
@@ -1029,14 +1080,13 @@
     result.hidden = !survey?.survey_available;
     const markdown = result.hidden ? "" : survey.survey_markdown || "";
     if (result.textContent !== markdown) result.textContent = markdown;
-    byId("tab-results").classList.toggle("attention", evidenceClaims().some(
-      (claim) => claim.blocking && !claim.decision
-    ));
+    byId("tab-evidence").classList.toggle("attention", evidenceClaims().some(needsReview));
   }
 
   function selectView(tab) {
     state.view = tab.id.slice(4);
     renderView();
+    renderEvidence();
     renderCandidateDetail();
     tab.focus();
   }
@@ -1510,59 +1560,184 @@
   }
 
   function resetClaimForm() {
+    state.evidenceChanged = false;
     byId("evidence-decision-reason").value = "";
     byId("pdf-import-path").value = "";
+    byId("pdf-import-citation").replaceChildren();
+  }
+
+  const verdictOrder = [
+    "contradicted", "missing_citation", "full_text_unavailable", "not_found",
+    "uncertain", "partially_supported", "supported"
+  ];
+
+  function verificationResults(claim) {
+    return Array.isArray(claim.verifications) ? claim.verifications : [];
+  }
+
+  function evidenceIdentity(claim) {
+    const results = verificationResults(claim).map(
+      (result) => [result.fingerprint, result.citation_key, result.status, result.blocking]
+    );
+    return JSON.stringify([claim.text, claim.original_text, claim.verification_fingerprints, results]);
+  }
+
+  function evidenceSearchLimit() {
+    const progress = state.detail?.research_progress;
+    const budget = progress?.budget;
+    if (!["manual", "auto"].includes(budget?.mode)) return "mode_off";
+    if (progress.stop_reason && progress.stop_reason !== "gaps_resolved") return "stop_" + progress.stop_reason;
+    if (!(researchRounds().length < budget.max_rounds)) return "stop_round_limit";
+    const usage = progress.usage;
+    if (usage?.active_ms >= budget.timeout_minutes * 60000) return "stop_timeout";
+    if (budget.max_cost_usd != null) {
+      if (!Number.isFinite(usage?.cost_usd)) return "stop_cost_unknown";
+      if (usage.cost_usd >= budget.max_cost_usd) return "stop_cost_limit";
+    }
+    return null;
+  }
+
+  function needsReview(claim) {
+    if (!claim.blocking || !claim.decision) return claim.blocking;
+    if (claim.decision.action !== "request_search" || !atEvidenceGate() || !evidenceSearchLimit()) return false;
+    // A proposal recorded before an interruption already owns its round.
+    return !researchRounds().some((round) => round.decision_ids?.includes(claim.decision.decision_id));
+  }
+
+  function claimVerdict(claim) {
+    const results = verificationResults(claim);
+    const statuses = new Set(results.map((result) => result.status));
+    if (claim.requires_citation) {
+      const keys = claim.citation_keys?.length ? claim.citation_keys : [null];
+      if (keys.length !== results.length || keys.some((key) => !results.some((item) => item.citation_key === key))) {
+        statuses.add("uncertain");
+      }
+    }
+    return verdictOrder.find((status) => statuses.has(status))
+      || results[0]?.status || "unverified";
+  }
+
+  function hasConflict(result) {
+    return Array.isArray(result.audit?.conflicts) && result.audit.conflicts.length > 0;
+  }
+
+  function openClaim(claim) {
+    if (state.pending) return;
+    if (state.selectedClaimId !== claim.claim_id) resetClaimForm();
+    state.selectedClaimId = claim.claim_id;
+    if (state.view !== "evidence") {
+      state.evidenceFilter = "all";
+      selectView(byId("tab-evidence"));
+    } else {
+      renderEvidence();
+      renderCandidateDetail();
+    }
+    byId("evidence-claim-title").focus();
+  }
+
+  function renderEvidenceMetrics(evidence) {
+    const metrics = evidence.metrics;
+    const list = byId("evidence-metrics");
+    list.replaceChildren();
+    const add = (label, value) => {
+      const metric = document.createElement("div");
+      metric.append(textNode("dt", t(label)), textNode("dd", value));
+      list.append(metric);
+    };
+    if (metrics) {
+      add("coverage", metrics.coverage.toLocaleString(state.language, {
+        style: "percent", maximumFractionDigits: 1
+      }));
+      add("verification_supported", metrics.supported + "/" + metrics.total);
+      add("conflicts", metrics.conflict_count);
+    }
+    add("parsedDocuments", (evidence.parsed_document_count || 0) + "/" + (evidence.document_count || 0));
+    const counts = byId("evidence-status-counts");
+    counts.textContent = verdictOrder.filter((status) => metrics?.status_counts?.[status])
+      .map((status) => t("verification_" + status) + ": " + metrics.status_counts[status]).join(" · ");
+    counts.hidden = !counts.textContent;
+    const mode = byId("evidence-mode");
+    mode.hidden = !evidence.verification_mode;
+    mode.textContent = mode.hidden ? "" : t("verificationMode_" + evidence.verification_mode);
   }
 
   function renderEvidence() {
-    const evidence = state.detail && state.detail.evidence;
-    const panel = byId("evidence-panel");
-    panel.hidden = !evidence || !evidence.enabled;
-    if (panel.hidden) return;
+    const evidence = state.detail?.evidence;
+    const claims = evidenceClaims();
+    const links = byId("survey-claim-links");
+    links.replaceChildren();
+    byId("survey-claims").hidden = !claims.length;
+    if (state.view === "results") {
+      claims.forEach((claim) => {
+        const link = textNode("button", claim.text, "text-button");
+        link.type = "button";
+        link.disabled = state.pending;
+        link.addEventListener("click", () => openClaim(claim));
+        links.append(link);
+      });
+    }
+    const body = byId("evidence-body");
+    const focused = body.contains(document.activeElement) ? document.activeElement.dataset.claim : null;
+    body.replaceChildren();
+    byId("evidence-panel").hidden = !evidence?.enabled;
+    byId("evidence-unavailable").hidden = Boolean(evidence?.enabled);
+    if (!evidence?.enabled || state.view !== "evidence") return;
     byId("evidence-summary").textContent = t("evidenceSummary", {
       documents: Number(evidence.document_count || 0),
-      claims: Number(evidence.claim_count || 0),
-      blocking: Number(evidence.blocking_claim_count || 0)
+      claims: claims.length,
+      blocking: claims.filter(needsReview).length
     });
-    const metrics = byId("evidence-metrics");
-    metrics.textContent = `${Number(evidence.parsed_document_count || 0)}/${Number(evidence.document_count || 0)}`;
-    const body = byId("evidence-body");
-    body.replaceChildren();
-    const claims = evidenceClaims();
-    byId("evidence-empty").hidden = claims.length !== 0;
-    claims.forEach((claim) => {
-      const results = Array.isArray(claim.verifications) ? claim.verifications : [];
-      const primary = results.find((item) => item.blocking) || results[0] || {};
+    renderEvidenceMetrics(evidence);
+    const filter = byId("evidence-filter");
+    const options = [
+      new Option(t("allClaims"), "all"), new Option(t("needsReview"), "blocking"),
+      new Option(t("conflicts"), "conflicts")
+    ];
+    for (const status of [...verdictOrder, "unverified"]) {
+      options.push(new Option(t("verification_" + status), status));
+    }
+    filter.replaceChildren(...options);
+    filter.value = state.evidenceFilter;
+    filter.disabled = state.pending || !claims.length;
+    const visible = claims.filter((claim) => {
+      if (filter.value === "all") return true;
+      if (filter.value === "blocking") return needsReview(claim);
+      if (filter.value === "conflicts") return verificationResults(claim).some(hasConflict);
+      return filter.value === claimVerdict(claim);
+    });
+    byId("evidence-count").textContent = visible.length + " / " + claims.length;
+    byId("evidence-empty").hidden = visible.length !== 0;
+    byId("evidence-empty").textContent = t(claims.length ? "noMatches" : "noEvidenceClaims");
+    visible.forEach((claim) => {
+      const results = verificationResults(claim);
       const row = document.createElement("tr");
       row.className = "candidate-row evidence-row";
-      row.tabIndex = 0;
-      row.classList.toggle("selected", claim.claim_id === state.selectedClaimId);
-      row.classList.toggle("blocking", Boolean(claim.blocking));
-      row.append(
-        labeledCell(claim.text, "claim"),
-        labeledCell(primary.citation_key || (claim.citation_keys || []).join(", ") || "—", "citation"),
-        labeledCell(
-          primary.status
-            ? t(`verification_${primary.status}`)
-            : String(claim.claim_type || "—").replaceAll("_", " "),
-          "status"
-        ),
-        labeledCell((primary.evidence_pages || []).join(", ") || "—", "pages")
-      );
-      const select = () => {
-        if (state.selectedClaimId !== claim.claim_id) resetClaimForm();
-        state.selectedClaimId = claim.claim_id;
-        renderEvidence();
-        renderCandidateDetail();
-      };
-      row.addEventListener("click", select);
+      row.dataset.claim = claim.claim_id;
+      row.tabIndex = state.pending ? -1 : 0;
+      row.setAttribute("aria-disabled", String(state.pending));
+      const selected = claim.claim_id === state.selectedClaimId;
+      row.classList.toggle("selected", selected);
+      row.setAttribute("aria-selected", String(selected));
+      row.classList.toggle("blocking", Boolean(needsReview(claim)));
+      const keys = new Set([...(claim.citation_keys || []), ...results.map((item) => item.citation_key).filter(Boolean)]);
+      const pages = new Set(results.flatMap((item) => item.evidence_pages || []));
+      const title = labeledCell(claim.text, "claim");
+      if (claim.section) title.append(textNode("small", claim.section));
+      const status = labeledCell(t("verification_" + claimVerdict(claim)), "status");
+      if (results.some(hasConflict)) status.append(textNode("small", t("crossStudy"), "conflict-label"));
+      if (needsReview(claim)) status.append(textNode("small", t("needsReview")));
+      else if (claim.decision) status.append(textNode("small", t("reviewed"), "score"));
+      row.append(title, labeledCell([...keys].join(", ") || t("noCitation"), "citation"),
+        status, labeledCell([...pages].join(", ") || "—", "pages"));
+      row.addEventListener("click", () => openClaim(claim));
       row.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          select();
+          openClaim(claim);
         }
       });
       body.append(row);
+      if (focused === claim.claim_id) row.focus({ preventScroll: true });
     });
   }
 
@@ -1667,7 +1842,7 @@
 
   function renderCandidateDetail() {
     const candidate = state.view === "literature" && selectedCandidate();
-    const claim = state.view === "results" && selectedClaim();
+    const claim = state.view === "evidence" && selectedClaim();
     const aside = byId("candidate-detail");
     aside.hidden = state.view !== "literature" && !claim;
     aside.setAttribute("aria-labelledby", claim ? "evidence-claim-title"
@@ -1690,7 +1865,7 @@
         || !approvalGateOpen;
     });
     if (claim) {
-      renderClaimDetail(claim, run);
+      renderClaimDetail(claim);
       return;
     }
     if (!candidate) {
@@ -1716,58 +1891,151 @@
     renderIdentifiers(candidate);
   }
 
-  function renderClaimDetail(claim, run) {
-    byId("evidence-claim-text").textContent = claim.text;
-    byId("evidence-claim-meta").textContent = `${claim.section} · ${String(claim.claim_type).replaceAll("_", " ")}`;
-    const container = byId("evidence-results");
-    container.replaceChildren();
-    const results = Array.isArray(claim.verifications) ? claim.verifications : [];
-    results.forEach((result) => {
-      const section = document.createElement("section");
-      section.className = `evidence-result ${result.blocking ? "blocking" : "supported"}`;
-      const heading = document.createElement("h3");
-      heading.textContent = `${result.citation_key || t("noCitation")} · ${t(`verification_${result.status}`)}`;
-      const reason = document.createElement("p");
-      reason.textContent = result.reason;
-      section.append(heading, reason);
-      (result.evidence || []).forEach((passage) => {
-        const quote = document.createElement("blockquote");
-        quote.textContent = passage.text;
-        const pages = document.createElement("small");
-        pages.textContent = `${t("pages")} ${passage.page_start}${passage.page_end !== passage.page_start ? `–${passage.page_end}` : ""}`;
-        section.append(quote, pages);
-      });
-      container.append(section);
-    });
-    if (
-      Array.isArray(claim.decision_history)
-      && claim.decision_history.length
-      && !claim.decision
-    ) {
-      const note = document.createElement("p");
-      note.className = "evidence-history-note";
-      note.textContent = t("evidenceDecisionSuperseded");
-      container.append(note);
+  function passagePages(passage) {
+    if (!passage?.page_start) return "";
+    const end = passage.page_end;
+    return t("pages") + " " + passage.page_start + (end && end !== passage.page_start ? "–" + end : "");
+  }
+
+  function renderVerification(result) {
+    const section = document.createElement("section");
+    section.className = "evidence-result";
+    const audit = result.audit || {};
+    const passages = Array.isArray(result.evidence) ? result.evidence : [];
+    const heading = [result.citation_key || t("noCitation"), t("verification_" + result.status)];
+    if (result.evidence_pages?.length) heading.push(t("pages") + " " + result.evidence_pages.join(", "));
+    section.append(textNode("h3", heading.join(" · ")));
+    if (result.reason && !(hasConflict(result) && audit.conflicts.some((item) => item.reason === result.reason))) {
+      section.append(textNode("p", result.reason));
     }
-    const gateOpen = Boolean(run && run.status === "waiting" && run.current_stage === "awaiting_evidence_review");
-    const stale = Boolean(state.detailError || state.candidateRefreshError);
+    for (const step of ["deterministic", "semantic", "adjudication"]) {
+      const status = audit[step + "_status"];
+      const reason = audit[step + "_reason"];
+      if (!status && !reason) continue;
+      const line = textNode("p", "", "audit-step");
+      line.append(textNode("strong", [t(step), status && t("verification_" + status)].filter(Boolean).join(" · ")));
+      if (reason) line.append(document.createTextNode(" " + reason));
+      section.append(line);
+    }
+    if (hasConflict(result)) {
+      for (const conflict of audit.conflicts) {
+        const other = evidenceClaims().find((item) => item.claim_id === conflict.claim_id);
+        const hint = textNode("div", "", "conflict-hint");
+        const kind = ["direction", "value"].includes(conflict.kind) ? t("conflict_" + conflict.kind) : conflict.kind;
+        const reason = conflict.reason === messages.en.conflictWarning ? t("conflictWarning") : conflict.reason;
+        hint.append(textNode("strong", [t("crossStudy"), conflict.citation_key, kind].filter(Boolean).join(" · ")),
+          textNode("p", reason));
+        if (other) hint.append(textNode("span", other.text));
+        else if (conflict.claim_id) hint.append(textNode("span", conflict.claim_id));
+        section.append(hint);
+      }
+    }
+    // Quotes can lie outside the truncated passage preview. Keep the verified text intact.
+    for (const field of ["quotes", "adjudication_quotes"]) {
+      for (const quote of Array.isArray(audit[field]) ? audit[field] : []) {
+        const source = passages.find((item) => item.chunk_id === quote.chunk_id);
+        if (!source) continue;
+        const label = field === "quotes" ? t("exactQuote") : t("adjudication") + " · " + t("exactQuote");
+        section.append(textNode("h4", [label, passagePages(source)].filter(Boolean).join(" · ")),
+          textNode("blockquote", quote.text, "exact-quote"), textNode("small", quote.chunk_id));
+      }
+    }
+    const checks = Array.isArray(audit.passage_checks) ? audit.passage_checks : [];
+    for (const passage of passages) {
+      section.append(textNode("h4", [t("passage"), passagePages(passage)].filter(Boolean).join(" · ")),
+        textNode("blockquote", passage.text));
+      if (passage.chunk_id) section.append(textNode("small", passage.chunk_id));
+      const check = checks.find((item) => item.chunk_id === passage.chunk_id);
+      if (check) {
+        section.append(textNode("p", [t("deterministic"), t("verification_" + check.status), check.reason]
+          .filter(Boolean).join(" · ")));
+      }
+    }
+    return section;
+  }
+
+  const decisionLabels = {
+    require_revision: "requireRevision", accept_risk: "acceptRisk",
+    request_search: "requestSearch", acknowledge_conflict: "acknowledgeConflict"
+  };
+
+  function evidenceOptions(claim) {
+    const actions = new Set();
+    const notices = [];
+    const replacing = claim.decision?.action === "request_search";
+    const blockers = verificationResults(claim).filter((item) => item.blocking);
+    if (!claim.blocking || (claim.decision && !replacing) || !blockers.length) return { actions, notices };
+    if (state.detail.run.revision_count >= 2) notices.push(t("revisionLimit"));
+    else actions.add("require_revision");
+    if (blockers.every((item) => item.status === "full_text_unavailable")) actions.add("accept_risk");
+    if (blockers.every((item) => item.status === "supported" && hasConflict(item))) {
+      actions.add("acknowledge_conflict");
+    }
+    if (blockers.every((item) => ["not_found", "partially_supported"].includes(item.status))) {
+      const limit = evidenceSearchLimit();
+      if (!limit && !replacing) actions.add("request_search");
+      if (limit && needsReview(claim) && (replacing || limit !== "mode_off")) {
+        notices.push(t("searchUnavailable", { reason: t(limit) }));
+      }
+    }
+    if (replacing && actions.has("require_revision")) notices.push(t("replaceSearch"));
+    if (!actions.size && needsReview(claim)) notices.push(t("revisionRecovery"));
+    return { actions, notices };
+  }
+
+  function atEvidenceGate() {
+    const run = state.detail?.run;
+    return run?.status === "waiting" && run.current_stage === "awaiting_evidence_review";
+  }
+
+  function evidenceBusy() {
+    return Boolean(state.pending || state.deletingRun || state.detailError || state.candidateRefreshError);
+  }
+
+  function renderClaimDetail(claim) {
+    byId("evidence-claim-text").textContent = claim.text;
+    byId("evidence-claim-meta").textContent = [
+      claim.section, claim.claim_type && t("claim_" + claim.claim_type),
+      claim.original_text && Number.isInteger(claim.clause_index) && t("clause", { number: claim.clause_index + 1 })
+    ].filter(Boolean).join(" · ");
+    byId("evidence-source").hidden = !claim.original_text;
+    byId("evidence-source-text").textContent = claim.original_text || "";
+    const container = byId("evidence-results");
+    const results = verificationResults(claim);
+    container.replaceChildren(...results.map(renderVerification));
+    if (claim.decision) {
+      const { action, reason } = claim.decision;
+      container.append(textNode("p", t(decisionLabels[action]) + ": " + reason, "evidence-history-note"));
+    } else if (claim.decision_history?.length) {
+      container.append(textNode("p", t("evidenceDecisionSuperseded"), "evidence-history-note"));
+    }
+    const gateOpen = atEvidenceGate();
+    const { actions, notices } = evidenceOptions(claim);
+    const notice = byId("evidence-notice");
+    if (gateOpen && claim.decision && !evidenceClaims().some(needsReview)) notices.push(t("resumeEvidence"));
+    if (state.evidenceChanged) notices.unshift(t("evidenceChanged"));
+    notice.textContent = state.detailError || state.candidateRefreshError ? t("evidenceStale")
+      : gateOpen ? notices.join(" ") : "";
+    notice.hidden = !notice.textContent;
     const decisionForm = byId("evidence-decision-form");
-    decisionForm.hidden = !claim.blocking || !gateOpen || Boolean(claim.decision);
+    decisionForm.hidden = !gateOpen || !actions.size;
+    byId("require-revision-button").hidden = !actions.has("require_revision");
+    byId("accept-risk-button").hidden = !actions.has("accept_risk");
+    byId("request-search-button").hidden = !actions.has("request_search");
+    byId("acknowledge-conflict-button").hidden = !actions.has("acknowledge_conflict");
     decisionForm.querySelectorAll("textarea, button").forEach((control) => {
-      control.disabled = state.pending || decisionForm.hidden
-        || (stale && control.tagName === "BUTTON");
+      control.disabled = evidenceBusy() || decisionForm.hidden || control.hidden;
     });
-    const canAcceptRisk = results.filter((result) => result.blocking).every(
-      (result) => result.status === "full_text_unavailable"
-    );
-    byId("accept-risk-button").hidden = !canAcceptRisk;
-    const unavailable = results.find((result) => result.status === "full_text_unavailable" && result.citation_key);
+    const unavailable = results.filter((item) => item.status === "full_text_unavailable" && item.citation_key);
     const importForm = byId("pdf-import-form");
-    importForm.hidden = !gateOpen || !unavailable;
-    importForm.dataset.citationKey = unavailable ? unavailable.citation_key : "";
-    importForm.querySelectorAll("input, button").forEach((control) => {
-      control.disabled = state.pending || importForm.hidden
-        || (stale && control.tagName === "BUTTON");
+    importForm.hidden = !gateOpen || !unavailable.length;
+    const select = byId("pdf-import-citation");
+    const previous = select.value;
+    select.replaceChildren(...unavailable.map((item) => new Option(item.citation_key, item.citation_key)));
+    if (unavailable.some((item) => item.citation_key === previous)) select.value = previous;
+    importForm.dataset.citationKey = select.value;
+    importForm.querySelectorAll("input, select, button").forEach((control) => {
+      control.disabled = evidenceBusy() || importForm.hidden;
     });
   }
 
@@ -1830,7 +2098,7 @@
     byId("resume-run-button").disabled = !hasRun || mutationPending || ["active", "completed", "cancelled"].includes(run && run.status);
     const unresolvedEvidence = hasRun
       && run.current_stage === "awaiting_evidence_review"
-      && evidenceClaims().some((claim) => claim.blocking && !claim.decision);
+      && (state.candidateRefreshError || evidenceClaims().some(needsReview));
     const atCorpusGate = run?.current_stage === "awaiting_corpus_approval";
     const counts = candidateCounts();
     const corpusBlocked = atCorpusGate && (counts.pending > 0
@@ -2027,41 +2295,44 @@
   async function decideEvidence(action) {
     const claim = selectedClaim();
     const runId = state.selectedRunId;
-    if (!claim || !runId || state.detailError || state.candidateRefreshError) return;
+    if (!claim || !runId || state.view !== "evidence" || evidenceBusy() || !atEvidenceGate()
+        || !evidenceOptions(claim).actions.has(action)) return;
     const reason = byId("evidence-decision-reason").value.trim();
     if (!reason) {
       showFeedback(t("reasonRequired"), true);
       byId("evidence-decision-reason").focus();
       return;
     }
-    await withPending(async () => {
-      const payload = await api(
-        `/api/runs/${encodeURIComponent(runId)}/evidence-decision`,
-        { method: "POST", body: { claim_id: claim.claim_id, action, reason } }
-      );
-      showCommand(payload);
-      showFeedback(t("evidenceDecisionSaved"));
-      byId("evidence-decision-reason").value = "";
-      await refreshRunDetail(runId);
-    });
+    const body = { claim_id: claim.claim_id, action, reason };
+    const fingerprints = verificationResults(claim)
+      .filter((item) => item.blocking).map((item) => item.fingerprint);
+    if (fingerprints.every(Boolean)) body.verification_fingerprints = fingerprints;
+    else if (claim.verification_fingerprints?.length) body.verification_fingerprints = claim.verification_fingerprints;
+    await submitEvidence(runId, "evidence-decision", body, "evidenceDecisionSaved");
   }
 
   async function importEvidencePdf(event) {
     event.preventDefault();
     const runId = state.selectedRunId;
     const form = byId("pdf-import-form");
-    const citationKey = form.dataset.citationKey;
+    const citationKey = byId("pdf-import-citation").value;
     const pdfPath = byId("pdf-import-path").value.trim();
-    if (!runId || !citationKey || !pdfPath || state.detailError || state.candidateRefreshError) return;
+    if (!runId || !citationKey || !pdfPath || form.hidden || !selectedClaim()
+        || state.view !== "evidence" || evidenceBusy() || !atEvidenceGate()) return;
+    await submitEvidence(runId, "import-pdf", { citation_key: citationKey, pdf_path: pdfPath }, "pdfImported");
+  }
+
+  async function submitEvidence(runId, endpoint, body, successKey) {
     await withPending(async () => {
-      const payload = await api(
-        `/api/runs/${encodeURIComponent(runId)}/import-pdf`,
-        { method: "POST", body: { citation_key: citationKey, pdf_path: pdfPath } }
-      );
-      showCommand(payload);
-      showFeedback(t("pdfImported"));
-      byId("pdf-import-path").value = "";
-      await refreshRunDetail(runId);
+      try {
+        const payload = await api(`/api/runs/${encodeURIComponent(runId)}/${endpoint}`, { method: "POST", body });
+        showCommand(payload);
+        showFeedback(t(successKey));
+        resetClaimForm();
+      } finally {
+        // A rejected fingerprint or lost response can also mean the gate has changed.
+        await refreshRunDetail(runId);
+      }
     });
   }
 
@@ -2115,6 +2386,11 @@
     byId("research-limits").disabled = !supplemental;
     const preview = Boolean(state.planPreview);
     const busy = Boolean(state.planRequest) || state.pending;
+    const fullText = byId("new-run-full-text").checked;
+    const verification = byId("new-run-verification-mode");
+    byId("verification-settings").hidden = !fullText;
+    verification.disabled = !fullText || busy;
+    if (!fullText) verification.value = "deterministic";
     byId("new-run-corpus").required = !discover || (memory && !supplemental);
     byId("corpus-hint").hidden = memory && !supplemental;
     byId("corpus-hint").textContent = t(discover ? "discoveryOnly" : "corpusRequired");
@@ -2291,6 +2567,7 @@
       max_results: Number(byId("new-run-max-results").value),
       ...(plan ? { research_plan: plan, plan_approved: true } : { queries })
     };
+    if (body.full_text) body.verification_mode = byId("new-run-verification-mode").value;
     const mode = byId("new-run-research-mode").value;
     if (discover && mode !== "off") {
       const budget = { mode };
@@ -2666,6 +2943,24 @@
       decideEvidence("require_revision");
     });
     byId("accept-risk-button").addEventListener("click", () => decideEvidence("accept_risk"));
+    byId("request-search-button").addEventListener("click", () => decideEvidence("request_search"));
+    byId("acknowledge-conflict-button").addEventListener("click", () => decideEvidence("acknowledge_conflict"));
+    byId("evidence-filter").addEventListener("change", (event) => {
+      state.evidenceFilter = event.target.value;
+      renderEvidence();
+      if (!byId("evidence-body").querySelector(".selected")) {
+        state.selectedClaimId = null;
+        resetClaimForm();
+        renderCandidateDetail();
+      }
+    });
+    byId("back-to-claims").addEventListener("click", () => {
+      (byId("evidence-body").querySelector(".selected") || byId("evidence-filter")).focus();
+    });
+    byId("pdf-import-citation").addEventListener("change", (event) => {
+      byId("pdf-import-form").dataset.citationKey = event.target.value;
+      byId("pdf-import-path").value = "";
+    });
     byId("pdf-import-form").addEventListener("submit", importEvidencePdf);
     byId("defer-button").addEventListener("click", () => decideCandidate("defer"));
     byId("reject-button").addEventListener("click", () => decideCandidate("reject"));

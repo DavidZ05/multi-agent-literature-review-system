@@ -1,6 +1,6 @@
 # Development Status and Roadmap
 
-This document describes the maintained product as of v0.9.1. The original
+This document describes the maintained product as of v0.9.2. The original
 course submission is archived under `docs/course-project/`.
 
 ## Implemented
@@ -27,6 +27,11 @@ course submission is archived under `docs/course-project/`.
   with protected citation and final-verification roles.
 - Citation-key validation, Writer feedback loops, post-polish verification, and
   opt-in citation-scoped PDF evidence verification.
+- [Claim verification](evidence_verification.md) with local BM25 retrieval,
+  reranking, optional semantic review and independent adjudication, per-assessment
+  checkpoints, checked quotes and cross-study conflict review.
+- Workbench claim coverage, bounded evidence revisions and supplemental
+  search requests, plus an [offline benchmark](../benchmarks/claim_verification/README.md).
 - Append-only Agent execution journals with per-attempt manifests, versioned
   Writer drafts, expert reports, and SQLite stage events that survive failure or
   interruption.
@@ -58,14 +63,11 @@ course submission is archived under `docs/course-project/`.
    `storage/sqlite.py`, followed by `workbench/server.py` and `cli.py`. Keep thin
    facades at existing import paths and do not change public commands, artifacts,
    database behavior, or plugin contracts.
-2. Add a model-backed semantic claim verifier behind the existing verification
-   result contract. It must remain citation-scoped and cannot bypass blocking
-   statuses or human review.
-3. Add optional OCR for scanned or low-quality PDFs, recording the OCR engine,
+2. Add optional OCR for scanned or low-quality PDFs, recording the OCR engine,
    version, and derived-text provenance in document artifacts.
-4. Improve evidence review with side-by-side PDF page viewing and passage-level
+3. Improve evidence review with side-by-side PDF page viewing and passage-level
    navigation in the Workbench.
-5. Add Windows-compatible activity locking after preserving the current
+4. Add Windows-compatible activity locking after preserving the current
    interruption and concurrency semantics in platform-neutral tests.
 
 ## Compatibility Rules

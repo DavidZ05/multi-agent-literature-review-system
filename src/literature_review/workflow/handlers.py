@@ -38,9 +38,12 @@ from src.literature_review.workflow.engine import (
 from src.literature_review.verification import (
     ClaimExtractor,
     ClaimVerifier,
-    VerificationStatus,
-    active_evidence_decisions,
 )
+from src.literature_review.verification.factory import build_verifier
+from src.literature_review.verification.feedback import (
+    complete_results, current_decisions, validate_decision, writer_feedback,
+)
+from src.literature_review.verification.settings import VerificationSettings
 
 
 class OrchestratorRunner(Protocol):
@@ -627,9 +630,12 @@ class ClaimVerificationHandler:
         self,
         extractor: ClaimExtractor | None = None,
         verifier: ClaimVerifier | None = None,
+        *, settings: VerificationSettings | None = None, api_client=None,
     ) -> None:
         self.extractor = extractor or ClaimExtractor()
-        self.verifier = verifier or ClaimVerifier()
+        self.verifier = verifier
+        self.settings = settings or VerificationSettings()
+        self.api_client = api_client
 
     def __call__(self, context: StageContext) -> StageResult:
         survey = context.artifact_store.read_text(
@@ -680,18 +686,30 @@ class ClaimVerificationHandler:
         chunks = tuple(
             context.workflow_store.list_evidence_chunks(context.run.run_id)
         )
-        verifications = self.verifier.verify(claims, documents, chunks)
+        verifier = self.verifier or build_verifier(
+            self.settings, context.workflow_store, context.artifact_store, context.run.run_id,
+            api_client=self.api_client, cancellation_check=context.is_cancelled,
+        )
+        try:
+            verifications = verifier.verify(claims, documents, chunks)
+        except APIClientError as exc:
+            error = RetryableStageError if exc.retryable else RuntimeError
+            raise error(_api_error_message(exc, retryable=exc.retryable)) from exc
         if not verifications:
             raise ValueError("no verifiable claims returned by the evidence verifier")
+        if not complete_results(claims, verifications):
+            raise ValueError("incomplete claim verification results")
         if not claims_are_reused:
             context.workflow_store.replace_claims(
                 context.run.run_id,
                 draft_version,
                 claims,
             )
-        context.workflow_store.put_claim_verifications(verifications)
-        report = self.verifier.report(claims, verifications)
-        feedback = self.verifier.feedback(claims, verifications)
+        context.workflow_store.replace_claim_verifications(
+            context.run.run_id, [c.claim_id for c in claims], verifications,
+        )
+        report = verifier.report(claims, verifications)
+        feedback = verifier.feedback(claims, verifications)
         return StageResult(
             next_stage=(
                 WorkflowStage.EVALUATING
@@ -727,11 +745,16 @@ class EvidenceReviewGateHandler:
             )
             if item.claim_id in latest_claim_ids
         ]
+        latest = [claim for claim in claims if claim.claim_id in latest_claim_ids]
+        if not complete_results(latest, verifications):
+            raise StageWaitingError("incomplete evidence results; refresh the source documents")
         blocking = [item for item in verifications if item.blocking]
         decisions = context.workflow_store.list_evidence_review_decisions(
             context.run.run_id
         )
-        decisions_by_claim = active_evidence_decisions(verifications, decisions)
+        decisions_by_claim = current_decisions(
+            context.workflow_store, context.run.run_id, verifications, decisions,
+        )
         unresolved = [
             item for item in blocking if item.claim_id not in decisions_by_claim
         ]
@@ -739,48 +762,48 @@ class EvidenceReviewGateHandler:
             raise StageWaitingError(
                 f"{len({item.claim_id for item in unresolved})} claim decisions remain"
             )
-        invalid_accepts = [
-            item
-            for item in blocking
-            if decisions_by_claim[item.claim_id].action == "accept_risk"
-            and item.status != VerificationStatus.FULL_TEXT_UNAVAILABLE
-        ]
-        if invalid_accepts:
-            raise ValueError(
-                "risk acceptance is allowed only when cited full text is unavailable"
-            )
-        revision_ids = {
-            item.claim_id
-            for item in blocking
-            if decisions_by_claim[item.claim_id].action == "require_revision"
-        }
-        if revision_ids:
-            feedback = context.artifact_store.read_json(
-                context.run.run_id,
-                "evidence/latest_feedback.json",
-            )
-            issues = [issue for issue in feedback["issues"] if issue["claim_id"] in revision_ids]
-            if {issue["claim_id"] for issue in issues} != revision_ids:
-                raise ValueError("evidence feedback is missing requested claims")
+        progress = research_progress(context.workflow_store, context.run.run_id)
+        actions = {key: d.action for key, d in decisions_by_claim.items()}
+        changes = {key for key, action in actions.items() if action in ("require_revision", "request_search")}
+        ids = sorted(decisions_by_claim[key].decision_id for key in changes)
+        # A proposal may have been journalled just before a process exit.
+        plan = next((e.payload for e in context.workflow_store.list_events(context.run.run_id)
+                     if e.event_type == "research_proposed" and e.payload.get("decision_ids") == ids), None)
+        for key, action in actions.items():
+            if plan and action == "request_search":
+                continue
+            try:
+                validate_decision(action, [v for v in blocking if v.claim_id == key], progress)
+            except ValueError as exc:
+                if action == "request_search":
+                    raise StageWaitingError(f"{exc}; replace the search request") from exc
+                raise
+        if changes:
+            if "require_revision" in actions.values() and context.run.revision_count >= 2:
+                raise StageWaitingError("evidence revision limit reached; refresh sources or start a new run")
+            feedback = writer_feedback(latest, verifications)
             feedback = {
                 **feedback,
-                "issues": issues,
-                "revision_request_ids": sorted(
-                    decisions_by_claim[claim_id].decision_id for claim_id in revision_ids
-                ),
+                "issues": [issue for issue in feedback["issues"] if issue["claim_id"] in changes],
+                "revision_request_ids": ids,
+                "requires_revision": "require_revision" in actions.values(),
                 "source_draft_version": latest_version,
             }
-            return StageResult(
-                next_stage=WorkflowStage.DRAFTING,
-                output_artifacts={"evidence/revision_feedback.json": feedback},
-            )
+            artifacts = {"evidence/revision_feedback.json": feedback}
+            if "request_search" in actions.values():
+                from src.literature_review.workflow.research_loop import evidence_proposal
+                plan = plan or evidence_proposal(context, progress, ids, len(load_papers(_materialize_corpus(context))))
+                result = proposal_result(plan, progress["budget"]["mode"])
+                return StageResult(result.next_stage, {**artifacts, **result.output_artifacts})
+            return StageResult(WorkflowStage.DRAFTING, artifacts)
         return StageResult(
             next_stage=WorkflowStage.EVALUATING,
             output_artifacts={
                 "evidence/final_review.json": {
                     "status": (
                         "accepted_with_documented_risk"
-                        if blocking
+                        if "accept_risk" in actions.values()
+                        else "accepted_with_acknowledged_conflict" if blocking
                         else "accepted_after_document_refresh"
                     ),
                     "decisions": [
@@ -914,9 +937,11 @@ def _claim_content_signature(claims: tuple[Any, ...]) -> tuple[tuple[Any, ...], 
             claim.section,
             claim.paragraph_index,
             claim.sentence_index,
+            claim.original_text,
+            claim.clause_index,
             claim.requires_citation,
         )
-        for claim in claims
+        for claim in sorted(claims, key=lambda c: c.claim_id)
     )
 
 

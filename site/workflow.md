@@ -42,12 +42,22 @@ flowchart TD
     R -->|Pass| V
     R -->|Fail| X
     V -->|No| I[Evaluation and reflection]
-    V -->|Yes| T{Claim verification}
-    T -->|Supported| I
+    V -->|Yes| AT[Extract atomic claims]
+    AT --> BM[Retrieve and rerank by citation]
+    BM --> DT[Local passage checks]
+    DT -->|Deterministic or no passages| CF[Check cross-study conflicts]
+    DT -->|Hybrid with passages| SV[Semantic Verifier]
+    SV -->|Adjudication enabled and needed| CR[Consistency Reviewer]
+    SV -->|No second assessment| AG[Combine verdicts with local rules]
+    CR --> AG
+    AG --> CF
+    CF --> T{Evidence gate}
+    T -->|No blockers| I
     T -->|Blocked| U[Human evidence review]
-    U -->|Import PDF| T
-    U -->|Require revision| D
-    U -->|Accept unavailable text risk| I
+    U -->|Import PDF and recheck| BM
+    U -->|Request revision and resume| S
+    U -->|Eligible search request and resume| M
+    U -->|All blockers acknowledged or risk accepted then resume| I
 ```
 
 ## Research plan
@@ -108,7 +118,11 @@ Polisher may improve prose but cannot add, remove, or rename citations. Final
 verification checks the polished result, including citation integrity and
 semantic anchors such as negation, numbers, direction, comparison, and modality.
 If the edit fails verification, the system rechecks the accepted draft.
-In full-text runs, unresolved claims require evidence review before evaluation.
+In full-text runs, [claim verification](claim-verification.md) follows this
+check. An optional independent assessment gets the same passages, not the
+other reviewer's verdict. A model cannot clear a local block. Conflicting
+studies can require a human decision even when each claim is supported.
+After a PDF import, inspect the refreshed evidence and resume explicitly.
 Audit ZIP export is available on request.
 
 ## Persistent execution

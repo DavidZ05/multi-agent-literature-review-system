@@ -34,6 +34,34 @@ preserving the same artifacts and protected verification roles.
     `.env` is ignored by Git. Never put real credentials in Markdown, source
     files, screenshots, Issues, or audit bundles.
 
+## Claim verification
+
+Full-text verification has its own settings, independent of the Writer backend.
+These are the defaults:
+
+```env
+CLAIM_VERIFICATION_MODE=deterministic
+EVIDENCE_TOP_K=3
+SEMANTIC_VERIFICATION_MAX_RETRIES=2
+```
+
+Choose `deterministic`, `hybrid` or `hybrid_adjudication`.
+`start --full-text --verification-mode hybrid` or an explicit Workbench
+`verification_mode` overrides the environment for that run. Omitting the
+mode uses the environment for full text. The environment does not turn on
+PDF acquisition. `EVIDENCE_TOP_K` selects 1–5 reranked passages per citation;
+`SEMANTIC_VERIFICATION_MAX_RETRIES` allows 0–5 retries after the first
+request for a retryable model error.
+
+Both hybrid modes require an API base URL, key and model. Use shared
+`AGENT_` settings or configure `SEMANTIC_VERIFIER_AGENT_API_BASE_URL`,
+`SEMANTIC_VERIFIER_AGENT_API_KEY` and `SEMANTIC_VERIFIER_AGENT_MODEL`.
+For independent adjudication, set the corresponding `CONSISTENCY_REVIEWER_AGENT_`
+overrides to choose a different endpoint or model. Changing the host, port
+or scheme requires a key for that role. Never put credentials
+in a start request. See [what the verifier sends](security.md#full-text-verification)
+and [how to review its results](claim-verification.md).
+
 ## Model pricing
 
 To estimate model costs, set `LITERATURE_REVIEW_PRICING_JSON` before

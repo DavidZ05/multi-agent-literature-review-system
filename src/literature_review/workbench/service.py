@@ -92,8 +92,12 @@ class WorkbenchService:
         claim_id: str,
         action: str,
         reason: str,
+        verification_fingerprints: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, object]:
-        return self._evidence.decide(run_id, claim_id, action, reason)
+        return self._evidence.decide(
+            run_id, claim_id, action, reason,
+            verification_fingerprints=verification_fingerprints,
+        )
 
     def import_pdf(
         self,

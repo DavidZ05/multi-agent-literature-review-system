@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
+from heapq import nsmallest
 import math
 import re
 
 from src.literature_review.documents import EvidenceChunk
+from src.literature_review.verification.reranking import EmbeddingScorer, rerank_score
 
 
+_SHORTLIST_SIZE = 10
+_K1 = 1.2
+_B = 0.75
 _TOKEN = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 _STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has",
@@ -21,13 +27,24 @@ class RetrievalHit:
     score: float
     claim_coverage: float
     matched_terms: tuple[str, ...]
+    bm25_score: float = 0.0
+    embedding_score: float | None = None
 
 
 class CitationScopedRetriever:
-    def __init__(self, *, top_k: int = 5) -> None:
-        if top_k < 1:
+    """Rerank up to ten positive BM25 hits, using only the caller's scoped chunks.
+
+    An optional embedding_scorer(claim_text, passage_text) returns a similarity
+    in [0, 1] for each shortlisted passage. The default is entirely lexical.
+    """
+
+    def __init__(
+        self, *, top_k: int = 5, embedding_scorer: EmbeddingScorer | None = None
+    ) -> None:
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
             raise ValueError("top_k must be positive")
         self.top_k = top_k
+        self.embedding_scorer = embedding_scorer
 
     def retrieve(
         self,
@@ -35,36 +52,67 @@ class CitationScopedRetriever:
         citation_key: str,
         chunks: tuple[EvidenceChunk, ...] | list[EvidenceChunk],
     ) -> tuple[RetrievalHit, ...]:
-        scoped = [chunk for chunk in chunks if chunk.citation_key == citation_key]
-        claim_terms = set(_terms(claim_text))
-        if not scoped or not claim_terms:
+        query = _terms(claim_text)
+        if not query:
             return ()
-        frequencies = {
-            term: sum(term in set(_terms(chunk.text)) for chunk in scoped)
-            for term in claim_terms
-        }
-        hits: list[RetrievalHit] = []
-        for chunk in scoped:
-            chunk_terms = set(_terms(chunk.text))
-            matched = claim_terms & chunk_terms
-            if not matched:
+        claim_terms = set(query)
+        # Non-matching passages still contribute to corpus size and mean length.
+        size = total_length = 0
+        frequencies: Counter[str] = Counter()
+        candidates = []
+        for chunk in chunks:
+            if chunk.citation_key != citation_key:
                 continue
-            coverage = len(matched) / len(claim_terms)
-            idf_score = sum(
-                math.log((len(scoped) + 1) / (frequencies[term] + 0.5)) + 1
-                for term in matched
-            ) / max(1, len(claim_terms))
-            phrase_bonus = _phrase_bonus(claim_text, chunk.text)
-            section_bonus = 0.05 if chunk.section and any(
-                term in set(_terms(chunk.section)) for term in claim_terms
-            ) else 0.0
-            score = round(0.65 * coverage + 0.25 * min(1.0, idf_score) + phrase_bonus + section_bonus, 6)
+            terms = _terms(chunk.text)
+            size += 1
+            total_length += len(terms)
+            counts = Counter(term for term in terms if term in claim_terms)
+            if counts:
+                frequencies.update(counts.keys())
+                candidates.append((chunk, len(terms), counts))
+        if not candidates:
+            return ()
+        average_length = total_length / size
+        idf = {
+            term: math.log1p((size - df + 0.5) / (df + 0.5))
+            for term, df in frequencies.items()
+        }
+
+        def bm25(length: int, counts: Counter[str]) -> float:
+            norm = _K1 * (1 - _B + _B * length / average_length)
+            return math.fsum(
+                idf[term] * tf * (_K1 + 1) / (tf + norm)
+                for term, tf in counts.items()
+            )
+
+        shortlist = nsmallest(
+            _SHORTLIST_SIZE,
+            ((bm25(length, counts), chunk, counts) for chunk, length, counts in candidates),
+            key=lambda item: (-item[0], item[1].page_start, item[1].chunk_id),
+        )
+        hits: list[RetrievalHit] = []
+        for raw_score, chunk, counts in shortlist:
+            coverage = len(counts) / len(claim_terms)
+            similarity = (
+                self.embedding_scorer(claim_text, chunk.text)
+                if self.embedding_scorer is not None else None
+            )
+            score = rerank_score(
+                relative_bm25=raw_score / shortlist[0][0],
+                coverage=coverage,
+                claim_terms=query,
+                passage_terms=_terms(chunk.text),
+                section_match=not claim_terms.isdisjoint(_terms(chunk.section or "")),
+                embedding_score=similarity,
+            )
             hits.append(
                 RetrievalHit(
                     chunk=chunk,
                     score=score,
                     claim_coverage=round(coverage, 6),
-                    matched_terms=tuple(sorted(matched)),
+                    matched_terms=tuple(sorted(counts)),
+                    bm25_score=raw_score,
+                    embedding_score=similarity,
                 )
             )
         hits.sort(key=lambda hit: (-hit.score, hit.chunk.page_start, hit.chunk.chunk_id))
@@ -77,16 +125,6 @@ def _terms(text: str) -> list[str]:
         for token in (match.group(0).lower() for match in _TOKEN.finditer(text))
         if len(token) > 2 and token not in _STOPWORDS
     ]
-
-
-def _phrase_bonus(claim: str, evidence: str) -> float:
-    claim_terms = _terms(claim)
-    evidence_text = " ".join(_terms(evidence))
-    for size, bonus in ((6, 0.15), (4, 0.10), (3, 0.05)):
-        for index in range(max(0, len(claim_terms) - size + 1)):
-            if " ".join(claim_terms[index : index + size]) in evidence_text:
-                return bonus
-    return 0.0
 
 
 __all__ = ["CitationScopedRetriever", "RetrievalHit"]

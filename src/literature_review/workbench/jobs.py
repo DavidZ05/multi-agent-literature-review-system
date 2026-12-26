@@ -3,9 +3,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import CancelledError, Executor, Future, ThreadPoolExecutor
 import inspect
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import shlex
@@ -38,6 +39,7 @@ from src.literature_review.runtime import (
     load_resume_profile,
     load_resume_query_texts,
     load_resume_settings,
+    load_resume_verification_mode,
     retry_discovery,
 )
 from src.literature_review.storage import (
@@ -45,10 +47,12 @@ from src.literature_review.storage import (
     RunNotFoundError,
     SQLiteWorkflowStore,
 )
+from src.literature_review.verification.settings import VerificationSettings
 from src.literature_review.workbench.discovery_service import (
     PendingCandidatesError,
     require_discovery_ready,
 )
+from src.literature_review.workbench.evidence_service import resolve_verification_mode
 from src.literature_review.workbench.research_service import (
     EMPTY_SEED,
     ResearchApprovalRequired,
@@ -124,6 +128,8 @@ class StartRunRequest:
     query_texts: tuple[str, ...] = ()
     research_plan: ReviewProfile | None = None
     research_budget: ResearchBudget | None = None
+    verification_mode: str | None = None
+    verification_pin: str | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.topic, str):
@@ -136,6 +142,12 @@ class StartRunRequest:
             raise TypeError("discovery_enabled must be a boolean")
         if not isinstance(self.full_text_enabled, bool):
             raise TypeError("full_text_enabled must be a boolean")
+        if self.full_text_enabled:
+            settings = VerificationSettings.from_env(dict(os.environ), self.verification_mode)
+            mode = settings.mode
+            object.__setattr__(self, "verification_pin", settings.public_pin())
+        else:
+            mode = resolve_verification_mode(False, self.verification_mode)
         budget = enabled_budget(self.research_budget, self.discovery_enabled)
 
         providers = self._normalize_providers(self.providers)
@@ -179,6 +191,15 @@ class StartRunRequest:
         object.__setattr__(self, "providers", providers)
         object.__setattr__(self, "query_texts", query_texts)
         object.__setattr__(self, "research_budget", budget)
+        object.__setattr__(self, "verification_mode", mode)
+
+    def check_verification(self) -> VerificationSettings | None:
+        if not self.full_text_enabled:
+            return None
+        settings = VerificationSettings.from_env(dict(os.environ), self.verification_mode)
+        if settings.public_pin() != self.verification_pin:
+            raise ValueError("start requires the original verification configuration")
+        return settings
 
     @staticmethod
     def _normalize_providers(providers: Iterable[str]) -> tuple[str, ...]:
@@ -480,6 +501,7 @@ class WorkflowJobManager:
         unknown = set(request.providers) - set(self.provider_names)
         if unknown:
             raise ValueError(f"unknown provider: {sorted(unknown)[0]}")
+        request.check_verification()
         reservation = self._activity.reserve_start()
         try:
             command = self._start_command(request)
@@ -499,6 +521,10 @@ class WorkflowJobManager:
                 stored_request["plan_approved"] = True
             if request.research_budget is not None:
                 stored_request["research_budget"] = request.research_budget.to_dict()
+            if request.verification_mode is not None:
+                stored_request["verification_mode"] = request.verification_mode
+            if request.verification_pin is not None:
+                stored_request["verification_pin"] = request.verification_pin
             job = self._new_job(
                 "start",
                 command,
@@ -567,6 +593,7 @@ class WorkflowJobManager:
             require_research_ready(self.store, run)
             if run.current_stage == WorkflowStage.AWAITING_CORPUS_APPROVAL:
                 require_discovery_ready(self.store, self.artifact_root, run_id)
+            mode = self._resume_mode(LocalArtifactStore(self.artifact_root), run_id)
             command = self._equivalent_command("resume", run_id)
             job = self._new_job(
                 "resume",
@@ -575,7 +602,7 @@ class WorkflowJobManager:
                 request={"run_id": run_id},
                 reservation=reservation,
             )
-            self._schedule(job, lambda: self._resume(run_id))
+            self._schedule(job, lambda: self._resume(run_id, mode))
         except BaseException:
             reservation.release()
             raise
@@ -602,7 +629,10 @@ class WorkflowJobManager:
             self._instance_guard.release()
 
     def _start(self, request: StartRunRequest, prepared: ResearchRun) -> ResearchRun:
+        settings = request.check_verification()
         kwargs: dict[str, object] = {}
+        if request.verification_mode is not None:
+            kwargs["verification_mode"] = request.verification_mode
         if request.research_plan is not None:
             kwargs["review_profile"] = request.research_plan
         if request.research_budget is not None:
@@ -617,9 +647,20 @@ class WorkflowJobManager:
             query_texts=request.query_texts,
             **kwargs,
         )
+        # The production builder resolves its own environment and packaged prompts.
+        config = getattr(engine, "runtime_config", None)
+        if (settings is not None and isinstance(config, Mapping)
+                and config.get("verification") != settings.public_dict()):
+            raise ValueError("start requires the original verification configuration")
         return _start_prepared_run(engine, request, prepared)
 
-    def _resume(self, run_id: str) -> ResearchRun:
+    def _resume_mode(self, artifacts: LocalArtifactStore, run_id: str) -> str | None:
+        if not self._resume_full_text_loader(artifacts, run_id):
+            return None
+        saved = load_resume_verification_mode(artifacts, run_id) or "deterministic"
+        return resolve_verification_mode(True, saved)
+
+    def _resume(self, run_id: str, mode: str | None) -> ResearchRun:
         require_research_ready(self.store, self.store.get_run(run_id))
         artifact_store = LocalArtifactStore(self.artifact_root)
         enabled, providers, max_results = self._resume_settings_loader(
@@ -627,7 +668,6 @@ class WorkflowJobManager:
             run_id,
         )
         query_texts = self._resume_query_loader(artifact_store, run_id)
-        full_text_enabled = self._resume_full_text_loader(artifact_store, run_id)
         profile = self._resume_profile_loader(artifact_store, run_id)
         budget = enabled_budget(self._resume_budget_loader(artifact_store, run_id), enabled)
         kwargs: dict[str, object] = {
@@ -635,8 +675,9 @@ class WorkflowJobManager:
             "providers": providers,
             "max_results": max_results,
         }
-        if full_text_enabled:
+        if mode is not None:
             kwargs["full_text_enabled"] = True
+            kwargs["verification_mode"] = mode
         if profile is not None:
             kwargs["review_profile"] = profile
         if budget is not None:
@@ -849,11 +890,18 @@ class WorkflowJobManager:
     ) -> tuple[Callable[[], ResearchRun], ActivityReservation]:
         request = dict(job.request or {})
         if job.kind == "start":
+            # A pre-mode job must not opt into a hybrid verifier after a restart.
+            full_text = request.get("full_text_enabled", False)
+            if "verification_mode" in request and not isinstance(request["verification_mode"], str):
+                raise ValueError("stored verification_mode must be a string")
             start_request = StartRunRequest(
                 topic=request["topic"],
                 corpus_path=Path(request["corpus_path"]),
                 discovery_enabled=request["discovery_enabled"],
-                full_text_enabled=request.get("full_text_enabled", False),
+                full_text_enabled=full_text,
+                verification_mode=request.get(
+                    "verification_mode", "deterministic" if full_text else None
+                ),
                 providers=request["providers"],
                 max_results=request["max_results"],
                 query_texts=request.get("query_texts", ()),
@@ -864,6 +912,13 @@ class WorkflowJobManager:
             try:
                 existing = self.store.get_run(prepared_run_id)
             except RunNotFoundError:
+                # Legacy deterministic starts did not have a pin. Never recreate
+                # a hybrid start using unconfirmed settings after a restart.
+                hybrid = start_request.verification_mode in ("hybrid", "hybrid_adjudication")
+                if (hybrid or "verification_pin" in request) and (
+                    request.get("verification_pin") != start_request.verification_pin
+                ):
+                    raise ValueError("cannot recover start without matching verification settings")
                 reservation = self._activity.reserve_start()
                 prepared = ResearchRun.create(start_request.topic)
                 prepared = replace(prepared, run_id=prepared_run_id)
@@ -882,7 +937,7 @@ class WorkflowJobManager:
                         RunStatus.CANCELLED,
                         RunStatus.FAILED,
                     }
-                    else (lambda: self._resume(prepared_run_id))
+                    else (lambda: self._recover_resume(prepared_run_id))
                 )
             return operation, reservation
 
@@ -922,7 +977,7 @@ class WorkflowJobManager:
                     RunStatus.COMPLETED,
                     RunStatus.CANCELLED,
                 }
-                else (lambda: self._resume(run_id))
+                else (lambda: self._recover_resume(run_id))
             )
         if job.kind == "discovery_retry":
             retry_request = RetryDiscoveryRequest(
@@ -941,6 +996,10 @@ class WorkflowJobManager:
                 query_texts=retry_request.query_texts,
             )
         raise ValueError(f"unsupported recoverable Job kind: {job.kind}")
+
+    def _recover_resume(self, run_id: str) -> ResearchRun:
+        mode = self._resume_mode(LocalArtifactStore(self.artifact_root), run_id)
+        return self._resume(run_id, mode)
 
     @staticmethod
     def _public_error(exc: BaseException) -> dict[str, str]:
@@ -991,6 +1050,8 @@ class WorkflowJobManager:
             )
         if request.full_text_enabled:
             arguments.append("--full-text")
+        if request.verification_mode is not None:
+            arguments.append(f"--verification-mode={request.verification_mode}")
         arguments.extend(f"--providers={provider}" for provider in request.providers)
         arguments.append(f"--max-results={request.max_results}")
         if request.research_plan is None:

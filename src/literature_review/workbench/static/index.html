@@ -107,6 +107,7 @@
             <button type="button" role="tab" id="tab-literature" aria-controls="view-literature" aria-selected="true" data-i18n="literature">Literature</button>
             <button type="button" role="tab" id="tab-progress" aria-controls="view-progress" aria-selected="false" tabindex="-1" data-i18n="researchProgress">Research progress</button>
             <button type="button" role="tab" id="tab-results" aria-controls="view-results" aria-selected="false" tabindex="-1" data-i18n="results">Results</button>
+            <button type="button" role="tab" id="tab-evidence" aria-controls="view-evidence" aria-selected="false" tabindex="-1" data-i18n="evidenceTab">Evidence Review</button>
           </div>
         </header>
         <section id="view-plan" class="run-view" role="tabpanel" tabindex="0" aria-labelledby="tab-plan" hidden>
@@ -188,13 +189,27 @@
           <h3 data-i18n="survey">Survey</h3>
           <p class="muted" id="survey-empty" data-i18n="noSurvey">The survey is not available yet.</p>
           <pre id="survey-result" tabindex="0" hidden></pre>
+          <section id="survey-claims" hidden>
+            <h4 data-i18n="claimEvidence">Claim evidence</h4>
+            <div id="survey-claim-links"></div>
+          </section>
+        </section>
+        <section id="view-evidence" class="run-view" role="tabpanel" tabindex="0" aria-labelledby="tab-evidence" hidden>
+          <p class="muted" id="evidence-unavailable" data-i18n="noEvidenceClaims">No claim evidence is available yet.</p>
           <section class="evidence-panel" id="evidence-panel" aria-labelledby="evidence-heading" hidden>
             <div class="evidence-panel-head">
               <div>
                 <h3 id="evidence-heading" data-i18n="evidenceReview">Claim evidence review</h3>
                 <p class="muted" id="evidence-summary"></p>
               </div>
-              <div class="evidence-metrics" id="evidence-metrics"></div>
+              <span id="evidence-mode"></span>
+            </div>
+            <dl class="evidence-metrics" id="evidence-metrics"></dl>
+            <p id="evidence-status-counts" class="muted" hidden></p>
+            <div class="evidence-toolbar">
+              <label for="evidence-filter" data-i18n="status">Status</label>
+              <select class="field" id="evidence-filter"></select>
+              <span class="muted" id="evidence-count" role="status"></span>
             </div>
             <div class="table-wrap evidence-table-wrap" tabindex="0">
               <table class="candidate-table evidence-table">
@@ -206,7 +221,7 @@
                 </tr></thead>
                 <tbody id="evidence-body"></tbody>
               </table>
-              <div class="table-state" id="evidence-empty" data-i18n="noEvidenceClaims" hidden>No claim evidence is available yet.</div>
+              <div class="table-state" id="evidence-empty" hidden></div>
             </div>
           </section>
         </section>
@@ -256,21 +271,31 @@
           </form>
         </div>
         <div id="evidence-detail" hidden>
-          <h2 id="evidence-claim-title" data-i18n="claimEvidence">Claim evidence</h2>
-          <p id="evidence-claim-text"></p>
+          <button type="button" id="back-to-claims" class="text-button" data-i18n="backToClaims">Back to claims</button>
+          <h2 id="evidence-claim-title" tabindex="-1" data-i18n="claimEvidence">Claim evidence</h2>
           <div class="detail-meta" id="evidence-claim-meta"></div>
+          <p id="evidence-claim-text"></p>
+          <div id="evidence-source" hidden>
+            <strong data-i18n="sourceSentence">Source sentence</strong>
+            <p id="evidence-source-text"></p>
+          </div>
           <div id="evidence-results"></div>
+          <p id="evidence-notice" role="status" hidden></p>
           <form id="evidence-decision-form" hidden>
             <label for="evidence-decision-reason" data-i18n="decisionReason">Decision reason</label>
             <textarea class="field" id="evidence-decision-reason" rows="3" required></textarea>
             <div class="decision-actions">
               <button class="decision" id="require-revision-button" type="submit" data-i18n="requireRevision">Require revision</button>
               <button class="decision approve" id="accept-risk-button" type="button" data-i18n="acceptRisk">Accept unavailable-text risk</button>
+              <button class="decision approve" id="request-search-button" type="button" data-i18n="requestSearch">Request search</button>
+              <button class="decision approve" id="acknowledge-conflict-button" type="button" data-i18n="acknowledgeConflict">Acknowledge conflict</button>
             </div>
           </form>
           <form id="pdf-import-form" hidden>
+            <label for="pdf-import-citation" data-i18n="citation">Citation</label>
+            <select class="field" id="pdf-import-citation"></select>
             <label for="pdf-import-path" data-i18n="pdfPath">Local PDF path</label>
-            <input class="field mono" id="pdf-import-path" autocomplete="off">
+            <input class="field mono" id="pdf-import-path" autocomplete="off" required>
             <button class="wb-btn" id="import-pdf-button" type="submit" data-i18n="importPdf">Import and index PDF</button>
           </form>
         </div>
@@ -303,6 +328,15 @@
         <input id="new-run-full-text" name="full_text" type="checkbox">
         <span data-i18n="enableFullText">Download PDFs and verify claims against full text</span>
       </label>
+      <div id="verification-settings" hidden>
+        <label for="new-run-verification-mode" data-i18n="verificationMode">Claim verification mode</label>
+        <select class="field" id="new-run-verification-mode" name="verification_mode" aria-describedby="verification-disclosure" disabled>
+          <option value="deterministic" data-i18n="verificationMode_deterministic">Deterministic</option>
+          <option value="hybrid" data-i18n="verificationMode_hybrid">Hybrid</option>
+          <option value="hybrid_adjudication" data-i18n="verificationMode_hybrid_adjudication">Hybrid with adjudication</option>
+        </select>
+        <p class="field-hint" id="verification-disclosure" data-i18n="verificationDisclosure"></p>
+      </div>
       <fieldset class="provider-fields">
         <legend data-i18n="providers">Providers</legend>
         <div class="provider-options" id="provider-options"></div>

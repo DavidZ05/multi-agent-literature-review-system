@@ -81,6 +81,61 @@ Temperatures must be between `0.0` and `2.0`; timeouts must be between `1` and
 `600` seconds. Model API redirects are rejected so authenticated requests are
 not forwarded to another location; configure the final endpoint directly.
 
+## Claim Verification
+
+Full text is opt-in. `AGENT_BACKEND=api` does not enable semantic verification,
+and a deterministic Writer can be paired with a hybrid verifier. The following
+defaults keep claim checks local:
+
+```env
+CLAIM_VERIFICATION_MODE=deterministic
+EVIDENCE_TOP_K=3
+SEMANTIC_VERIFICATION_MAX_RETRIES=2
+```
+
+- `CLAIM_VERIFICATION_MODE` applies to new full-text runs. The CLI
+  `--verification-mode` or Workbench string `verification_mode` takes
+  precedence. `hybrid` and `hybrid_adjudication` require explicit
+  `--full-text` or `"full_text": true` and working API credentials.
+- `EVIDENCE_TOP_K` is an integer from 1 to 5. It controls how many reranked
+  passages per claim and citation are checked locally and supplied to each
+  enabled verification role.
+- `SEMANTIC_VERIFICATION_MAX_RETRIES` is an integer from 0 to 5. It limits
+  retries for retryable transport failures per assessment. Zero still allows
+  the initial request. Invalid model output is not a reason to grant support.
+
+Both optional roles accept `API_BASE_URL`, `API_KEY`, `MODEL`, `TEMPERATURE`
+and `TIMEOUT_SECONDS` overrides, even in single-provider mode. The semantic
+verifier inherits the shared `AGENT_` settings unless overridden. With API
+drafting, the consistency reviewer also inherits the shared profile. With
+deterministic drafting it inherits the semantic verifier's profile. When an
+override changes the endpoint origin (scheme, host or port), supply a dedicated
+key for that role. Keys never implicitly follow an origin change. To
+configure verification separately from writing, for example:
+
+```env
+AGENT_BACKEND=deterministic
+SEMANTIC_VERIFIER_AGENT_API_BASE_URL=https://api.example.com/v1
+SEMANTIC_VERIFIER_AGENT_API_KEY=
+SEMANTIC_VERIFIER_AGENT_MODEL=verification-model
+CONSISTENCY_REVIEWER_AGENT_MODEL=review-model
+```
+
+Supply the key locally. Selecting `hybrid_adjudication` can send the same
+claim, citation key, passage IDs and passage text to both endpoints, without
+passing the first verdict to the reviewer. Check provider permissions before
+starting, resuming or importing a replacement PDF. To avoid model verification
+regardless of the environment, pass `--verification-mode deterministic`.
+Discovery, PDF downloads and API-backed drafting have separate network behavior.
+
+The run request stores `runtime_config.verification` for full-text runs:
+`mode`, `top_k`, `max_retries` and enabled role settings (model, endpoint
+fingerprint, temperature, timeout and prompt SHA-256, not credentials).
+Restore the original settings and prompt versions before resuming or
+reverifying an import. Start a new run to change them. Legacy full-text
+runs without this configuration stay deterministic.
+See [evidence review](evidence_verification.md).
+
 ## Model Pricing and Usage
 
 Set `LITERATURE_REVIEW_PRICING_JSON` in the process environment before

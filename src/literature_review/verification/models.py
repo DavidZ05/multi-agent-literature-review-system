@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import hashlib
@@ -37,6 +37,7 @@ class ClaimType(str, Enum):
 
 
 class VerificationStatus(str, Enum):
+    UNCERTAIN = "uncertain"
     SUPPORTED = "supported"
     PARTIALLY_SUPPORTED = "partially_supported"
     CONTRADICTED = "contradicted"
@@ -57,6 +58,8 @@ class AtomicClaim:
     paragraph_index: int
     sentence_index: int
     requires_citation: bool
+    original_text: str = ""
+    clause_index: int = 0
 
     def __post_init__(self) -> None:
         if not _CLAIM_ID.fullmatch(self.claim_id) or not _RUN_ID.fullmatch(self.run_id):
@@ -65,6 +68,8 @@ class AtomicClaim:
             raise ValueError("draft_version must be positive")
         if not self.text.strip() or not self.section.strip():
             raise ValueError("claim text and section must be nonblank")
+        if not isinstance(self.original_text, str) or type(self.clause_index) is not int or self.clause_index < 0:
+            raise ValueError("invalid source sentence or clause position")
         if not isinstance(self.claim_type, ClaimType):
             raise TypeError("claim_type must be a ClaimType")
         if any(
@@ -91,6 +96,8 @@ class AtomicClaim:
         paragraph_index: int,
         sentence_index: int,
         requires_citation: bool,
+        original_text: str = "",
+        clause_index: int = 0,
     ) -> AtomicClaim:
         identity = "\0".join(
             (
@@ -103,6 +110,8 @@ class AtomicClaim:
                 "|".join(citation_keys),
             )
         )
+        if original_text or clause_index:
+            identity += f"\0{original_text}\0{clause_index}"
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
         return cls(
             claim_id=f"claim_{digest}",
@@ -115,6 +124,8 @@ class AtomicClaim:
             paragraph_index=paragraph_index,
             sentence_index=sentence_index,
             requires_citation=requires_citation,
+            original_text=original_text,
+            clause_index=clause_index,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -146,6 +157,7 @@ class ClaimVerification:
     blocking: bool
     fingerprint: str
     created_at: str
+    audit: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not _VERIFICATION_ID.fullmatch(self.verification_id):
@@ -185,6 +197,7 @@ class ClaimVerification:
         verifier: str,
         blocking: bool,
         fingerprint: str,
+        audit: dict[str, Any] | None = None,
     ) -> ClaimVerification:
         identity = "\0".join((claim_id, citation_key or "", fingerprint))
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
@@ -201,6 +214,7 @@ class ClaimVerification:
             verifier=verifier,
             blocking=blocking,
             fingerprint=fingerprint,
+            audit=dict(audit or {}),
             created_at=utc_now_iso(),
         )
 
@@ -236,7 +250,7 @@ class EvidenceReviewDecision:
             raise ValueError("invalid evidence decision id")
         if not _RUN_ID.fullmatch(self.run_id) or not _CLAIM_ID.fullmatch(self.claim_id):
             raise ValueError("invalid run_id or claim_id")
-        if self.action not in {"accept_risk", "require_revision"}:
+        if self.action not in {"accept_risk", "require_revision", "request_search", "acknowledge_conflict"}:
             raise ValueError("invalid evidence review action")
         if not self.reason.strip() or not self.actor.strip():
             raise ValueError("decision reason and actor must be nonblank")

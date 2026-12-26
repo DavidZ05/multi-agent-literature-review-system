@@ -61,6 +61,8 @@ ALLOWED_TRANSITIONS: dict[WorkflowStage, frozenset[WorkflowStage]] = {
     ),
     WorkflowStage.AWAITING_EVIDENCE_REVIEW: frozenset(
         {
+            WorkflowStage.AWAITING_RESEARCH_APPROVAL,
+            WorkflowStage.SUPPLEMENTAL_DISCOVERY,
             WorkflowStage.DRAFTING,
             WorkflowStage.CLAIM_VERIFICATION,
             WorkflowStage.EVALUATING,

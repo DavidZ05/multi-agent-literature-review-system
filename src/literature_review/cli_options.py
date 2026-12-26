@@ -97,6 +97,11 @@ def _parser() -> argparse.ArgumentParser:
         help="download or import PDFs and run claim-level evidence verification",
     )
     start.add_argument(
+        "--verification-mode",
+        choices=("deterministic", "hybrid", "hybrid_adjudication"),
+        help="override full-text claim verification (hybrid modes require --full-text)",
+    )
+    start.add_argument(
         "--providers",
         nargs="+",
         action=_ExtendTupleAction,
@@ -182,10 +187,16 @@ def _parser() -> argparse.ArgumentParser:
     evidence_decide.add_argument("claim_id")
     evidence_decide.add_argument(
         "--action",
-        choices=("accept_risk", "require_revision"),
+        choices=("accept_risk", "require_revision", "request_search", "acknowledge_conflict"),
         required=True,
     )
     evidence_decide.add_argument("--reason", required=True)
+    evidence_decide.add_argument(
+        "--verification-fingerprint",
+        dest="verification_fingerprints",
+        action="append",
+        help="require the current blocking fingerprints to match; repeat for each blocker",
+    )
 
     import_pdf = commands.add_parser(
         "import-pdf",

@@ -148,7 +148,9 @@ phrase; Semantic Scholar receives the normalized query text directly.
 
 ```mermaid
 flowchart TD
-    A[Approved papers] --> S[Search Agent]
+    A[Approved papers] -->|Without full text| S[Search Agent]
+    A -->|Full text| PDF[Acquire and index PDFs]
+    PDF --> S
     S -->|Search report| W[Writer]
     W -->|Draft| C[Citation Auditor]
     W -->|Draft| D[Domain Expert]
@@ -171,6 +173,16 @@ flowchart TD
     O -->|Revise with panel feedback| W
     O -->|Release accepted draft| P[Polish]
     O -->|Stalled or exhausted| X[Quality rejection]
+    P --> FV[Final Verification and draft fallback]
+    FV -->|Failed| X
+    FV -->|Passed without full text| EV[Evaluation]
+    FV -->|Passed with full text| CV{Claim evidence gate}
+    CV -->|Accepted| EV
+    CV -->|Blocked| ER[Human evidence review]
+    ER -->|Import and recheck| CV
+    ER -->|Eligible search and resume| G
+    ER -->|Revision and resume| S
+    ER -->|All blockers resolved and resumed| EV
 ```
 
 The diagram shows logical dependencies. The orchestrator invokes the three
@@ -222,19 +234,29 @@ See [discovery recovery](discovery.md#supplemental-recovery).
 Full-text verification is an opt-in extension to the durable workflow:
 
 ```mermaid
-flowchart LR
+flowchart TD
     A["Approved corpus"] --> B["Acquire PDFs"]
     B --> C["Parse pages and score quality"]
     C --> D["Build stable evidence chunks"]
     D --> E["Writer and expert review loop"]
     E --> F["Polish and citation verification"]
-    F --> G["Extract atomic claims"]
-    G --> H["Citation-scoped retrieval"]
-    H --> I{"Claim evidence gate"}
-    I -->|accepted| L["Evaluation and reflection"]
-    I -->|human revision decision| E
-    I -->|full text unavailable only| K["Documented risk acceptance"]
-    K --> L
+    F --> G["Extract clauses with sentence context"]
+    G --> H["BM25 within each citation and rerank"]
+    H --> R["Local passage checks"]
+    R -->|Deterministic or no passages| C1["Check cross-study conflicts"]
+    R -->|Hybrid with passages| SV["Semantic Verifier"]
+    SV -->|Adjudication enabled and needed| CR["Independent Consistency Reviewer"]
+    SV -->|No adjudication needed| V["Validate quotes and combine with local checks"]
+    CR --> V
+    V --> C1
+    C1 --> I{"Claim evidence gate"}
+    I -->|No blockers| L["Evaluation and reflection"]
+    I -->|Blocked| K["Human evidence review"]
+    K -->|Import and recheck| H
+    K -->|Revision and resume| E
+    K -->|Eligible request and resume| Q["Supplemental query and corpus gates"]
+    Q -->|New papers approved| A
+    K -->|Permitted risk or conflict decisions and resume| L
     L --> J["Completed"]
 ```
 
@@ -259,8 +281,9 @@ citation key; import runs under the per-run activity lock, reads only up to the
 configured size limit, writes to a private staging path, and parses and indexes
 the staged file before replacement. The current PDF is switched only after
 parsing succeeds; document metadata and chunks are replaced in one SQLite
-transaction, and a database failure restores the prior file. Evidence manifests
-and latest claim verification results are then refreshed. If the citation
+transaction. A staging journal lets the next import, evidence decision or
+resume reconcile the published files with the SQLite commit after interruption.
+Cancellation prevents a pending import from committing. If the citation
 already has a parsed document, the prior PDF metadata and chunks are archived
 before the successful replacement so older claim verifications keep a
 resolvable evidence trail.
@@ -268,27 +291,34 @@ resolvable evidence trail.
 ## Claim Verification Contract
 
 The final polished Markdown is split into versioned `AtomicClaim` records with
-section and paragraph positions. Factual and synthesis claims require citation
+section and paragraph positions. `original_text` retains the unsplit sentence
+and `clause_index` identifies the zero-based clause. Factual and synthesis claims require citation
 keys. Retrieval is hard-scoped to evidence chunks whose citation key matches
 the claim citation; a passage from another paper cannot satisfy the result.
 Markdown table rows and semicolon/contrast clauses are extracted independently,
 so a citation in one row or clause cannot be inherited by another claim.
 
-The deterministic verifier emits `supported`, `partially_supported`,
-`contradicted`, `not_found`, `full_text_unavailable`, or `missing_citation`.
-It uses material-term coverage, phrase overlap, polarity and ordered
-quantitative statements. See [verification limits](evidence_verification.md#interpreting-results).
-This is an auditable screening gate, not a claim of expert-level natural
-language inference. A model-backed semantic verifier may later implement the
-same result contract, but cannot change citation scope or bypass blocking
-statuses.
+The local verifier checks up to `EVIDENCE_TOP_K` passages per citation after
+BM25 shortlisting and reranking. Optional semantic assessment and independent
+adjudication cannot turn local failure into support. Results include an
+`audit` of separate judgments, checked quotes and possible cross-study
+conflicts. See [verification limits](evidence_verification.md#interpreting-results).
 
-All statuses except `supported` block automatic completion. Human
-`accept_risk` is valid only if every blocking result for that claim is
-`full_text_unavailable`. A human decision records the exact blocking
+Full-text runs pin the [verification configuration](configuration.md#claim-verification)
+in the run request and creation history. Resume checks role prompt hashes.
+After interruption, a semantic assessment under `evidence/checkpoints/` is
+reusable only for matching inputs, settings, role and artifact hash. Older
+runs without these settings keep deterministic verification.
+
+All statuses except `supported` block automatic completion, including
+`uncertain`. A supported result with `audit.conflicts` also blocks.
+`acknowledge_conflict` applies only to such blockers, `accept_risk` only
+to unavailable text. A `request_search` for absent or partial support uses
+the original supplemental budget and gates. [Evidence decisions](evidence_verification.md#inspect-and-repair-evidence)
+require explicit resume. A human decision records the exact blocking
 verification fingerprints it reviewed. If document content or verification
 output changes, the old decision remains append-only history but is no longer
-active for the gate. All other failures require revision. The gate writes claim
+active for the gate. For revision or search the gate writes selected claim
 feedback plus the active human decision IDs into
 `evidence/revision_feedback.json`. That control artifact is part of Drafting's
 input fingerprint, ensuring the next Writer run receives the feedback and an
@@ -301,9 +331,11 @@ version; earlier claims, verification results, and decisions remain in SQLite
 and the audit export.
 
 Revision counters have deliberately separate scopes. `ResearchRun.revision_count`
-is the durable workflow count: it increments atomically only when evidence review
-returns `AWAITING_EVIDENCE_REVIEW` to `DRAFTING`. A resume or replay that does not
-cross that transition cannot increment it. Within one Drafting execution,
+counts up to two manual evidence revision rounds per run. Leaving evidence
+review with one or more `require_revision` decisions increments it once,
+including when the same batch requests a search. Search alone and checkpoint
+replay do not increment it. Advancing the run and recording which evidence
+decisions were consumed share a SQLite transaction. Within one Drafting execution,
 `revision_log.json` records `writer_iteration_count` (all Writer drafts reviewed)
 and `writer_revision_count` (drafts after the initial one). The older
 `revision_iterations` evaluation field remains a compatibility alias for
@@ -313,7 +345,9 @@ In full-text mode, Evaluation is a separate durable stage after the claim gate.
 The stable `final/evaluation_report.json` and `final/reflection_log.md` do not
 exist while evidence decisions are unresolved. Evaluation receives the final
 claim-verification and human-review outcome; documented risk acceptance caps
-claim-source alignment rather than being reported as fully verified. Non-full-
+claim-source alignment at 3/5, and an acknowledged conflict alone caps it at
+4/5. The evaluation API gets aggregate evidence metrics and decision status,
+not verification quotes or human notes. Non-full-
 text and standalone Orchestrator runs retain the compatible inline evaluation.
 
 Polish is constrained to wording-only edits. Its runtime prompt requires the

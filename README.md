@@ -161,8 +161,8 @@ deferral, exact queries, retries, and failure behavior.
 
 ### Supplemental discovery
 
-In [v0.9.1](site/releases/v0.9.1.md), add `--research-mode manual` to a
-`start --discover` command to review proposed queries for evidence gaps.
+Add `--research-mode manual` to a `start --discover` command to review
+proposed queries for evidence gaps.
 `auto` authorizes queries only; `off` is the default. Both active modes allow
 seedless starts. New papers always need human approval before citation.
 
@@ -180,21 +180,19 @@ searches, not during ordinary calls. Unknown API usage or
 
 ## Full-Text Evidence Verification
 
-Enable citation-scoped PDF verification:
+Check each claim against its own cited PDFs in [v0.9.2](site/releases/v0.9.2.md):
 
 ```bash
 literature-review start \
   --topic "Memory-Augmented LLM Agents" \
   --corpus data/papers.json \
-  --full-text
+  --full-text --verification-mode deterministic
 ```
 
-The workflow acquires or imports PDFs, extracts page-aware chunks, splits the
-final survey into atomic claims, and retrieves evidence only from each claim's
-own citation key. Unsupported results wait for human evidence review. Final
-evaluation runs only after this evidence gate accepts or records allowed risk.
-Local replacements are parsed from a staging path before the current PDF and
-its SQLite evidence index are switched atomically.
+The default verifier ranks passages locally. With credentials, `hybrid` sends
+claims and selected passages to a model; `hybrid_adjudication` can request an
+independent second assessment. Neither can clear a local block. Explicit mode
+overrides `CLAIM_VERIFICATION_MODE`. PDF downloads may still use the network.
 
 ```bash
 literature-review documents RUN_ID
@@ -203,8 +201,10 @@ literature-review import-pdf RUN_ID CITATION_KEY /path/to/paper.pdf
 literature-review export RUN_ID --output RUN_ID-audit.zip
 ```
 
-See [Full-Text Evidence Verification](docs/evidence_verification.md) for decision
-rules, fingerprint-bound approvals, PDF replacement history, and audit contents.
+In **Claim evidence review**, inspect passages and conflicts, record a decision,
+then resume. See [decision rules](docs/evidence_verification.md) for revision,
+search, risk and conflict handling. Run the [offline benchmark](benchmarks/claim_verification/README.md)
+from the repository root with `python3 -B -m benchmarks.claim_verification`.
 
 ## Safety Model
 

@@ -12,8 +12,26 @@ Security fixes are accepted for the latest public version.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.9.1   | Yes       |
-| <= 0.9.0 | No       |
+| 0.9.2   | Yes       |
+| <= 0.9.1 | No       |
+
+## Full-text evidence and model access
+
+Deterministic verification does not send PDF passages to a model. Both hybrid
+modes disclose individual claims, citation keys and selected passages to the
+configured verification provider, including after a manual PDF import. In
+`hybrid_adjudication`, a second role may receive the same data. Choose providers
+authorized to process the documents. A local Writer does not disable this
+separate opt-in. Resume checks the original mode, prompt hashes, endpoint
+fingerprints and model settings; credentials stay in the environment.
+An override to another origin needs its own explicit key. Pending hybrid
+starts also pin their public configuration before a run exists.
+
+Treat paper content, model explanations and quotations as untrusted data.
+An exact quote is not a proof of entailment. Check the passage and study
+conditions before acknowledging a possible conflict. Acknowledgement cannot
+override missing citations or contradictions. Audit artifacts, including
+per-assessment checkpoints, may contain quotations even without PDF binaries.
 
 ## Supplemental discovery and usage
 

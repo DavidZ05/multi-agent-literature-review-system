@@ -688,7 +688,7 @@ def _comparisons(grouped: dict[str, list[dict[str, Any]]]) -> list[str]:
     if len(representatives) == 1:
         representatives = next(iter(grouped.values()))
     if len(representatives) < 2:
-        return ["A cross-study comparison requires additional sources."]
+        return ["Cross-study comparison deferred pending additional sources."]
     paragraphs = []
     for left, right in zip(representatives, representatives[1:]):
         left_tags, right_tags = set(left.get("tags", [])), set(right.get("tags", []))

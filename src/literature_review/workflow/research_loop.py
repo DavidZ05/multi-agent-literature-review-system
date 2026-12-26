@@ -26,6 +26,8 @@ def research_progress(store, run_id: str) -> dict[str, Any]:
             if rounds:
                 rounds[-1]["resolved_gaps"] = data["resolved_gaps"]
         elif event.event_type == "research_proposed":
+            stop = None
+            gaps = data["gaps"]
             rounds.append({
                 **data, "status": "pending" if budget["mode"] == "manual" else "approved",
                 "added_candidates": 0, "added_papers": 0, "resolved_gaps": [],
@@ -114,6 +116,31 @@ def assess_panel(context, papers, draft, review_report):
         "paper_count": len(papers),
     }
     plan["plan_id"] = fingerprint_inputs({"run_id": run.run_id, **plan})
+    record(context, "proposed", **plan)
+    return plan
+
+
+def evidence_proposal(context, state, decision_ids, paper_count):
+    """Use approved search terms only. Never copy evidence or reviewer notes into queries."""
+    from src.literature_review.discovery.gap_analysis import _queries
+    from src.literature_review.workflow.engine import StageWaitingError
+
+    rounds = state["rounds"]
+    budget = ResearchBudget.from_dict(state["budget"])
+    previous = [q.text for q in context.workflow_store.list_search_queries(context.run.run_id)]
+    previous.extend(query for item in rounds for query in item["queries"])
+    queries = _queries(context.run.topic, ["replication", "validation"], previous, budget.max_queries)
+    reason = budget.exhausted(state["usage"])
+    if reason or not queries:
+        raise StageWaitingError(f"cannot supplement evidence: {reason or 'no_new_queries'}; revise the claim")
+    plan = {
+        "round": len(rounds) + 1, "queries": queries,
+        "gaps": [{"kind": "evidence", "area": "claim support"}],
+        "providers": context.runtime_config["discovery_providers"],
+        "max_results": budget.max_results, "paper_count": paper_count,
+        "decision_ids": decision_ids,
+    }
+    plan["plan_id"] = fingerprint_inputs({"run_id": context.run.run_id, **plan})
     record(context, "proposed", **plan)
     return plan
 

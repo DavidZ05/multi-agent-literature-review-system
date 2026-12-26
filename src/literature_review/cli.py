@@ -28,7 +28,7 @@ from src.literature_review.discovery import ApprovalService
 from src.literature_review.discovery.budget import ResearchBudget
 from src.literature_review.documents.service import DocumentImportService
 from src.literature_review.exporting import export_audit_bundle
-from src.literature_review.models import CandidateStatus, RunStatus, WorkflowStage
+from src.literature_review.models import CandidateStatus, WorkflowStage
 from src.literature_review.orchestrator import Orchestrator
 from src.literature_review.planning import ResearchPlanner, resolve_plan_corpus
 from src.literature_review.plugins import (
@@ -41,10 +41,10 @@ from src.literature_review.profiles import ReviewProfile
 from src.literature_review.runtime import (
     build_engine,
     load_resume_budget,
-    load_resume_full_text,
     load_resume_profile,
     load_resume_query_texts,
     load_resume_settings,
+    load_resume_verification_mode,
     retry_discovery,
 )
 from src.literature_review.storage import (
@@ -55,16 +55,16 @@ from src.literature_review.storage import (
     SQLiteWorkflowStore,
 )
 from src.literature_review.version import VERSION as VERSION
-from src.literature_review.verification import (
-    EvidenceReviewDecision,
-    VerificationStatus,
-)
 from src.literature_review.workflow import StageExecutionError
 from src.literature_review.workbench.deletion import ArtifactDeletionManager
 from src.literature_review.workbench.discovery_service import (
     EmptyCorpusError,
     PendingCandidatesError,
     require_discovery_ready,
+)
+from src.literature_review.workbench.evidence_service import (
+    record_evidence_decision,
+    resolve_verification_mode,
 )
 from src.literature_review.workbench.jobs import WorkflowJobManager
 from src.literature_review.workbench.research_service import (
@@ -285,6 +285,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             _preview_plan(args)
             return 0
         if args.command == "start":
+            verification_mode = resolve_verification_mode(
+                args.full_text, args.verification_mode
+            )
             budget = enabled_budget(
                 ResearchBudget.from_dict({
                     key.removeprefix("research_"): value
@@ -295,6 +298,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             review_profile = _approved_plan(args)
             corpus = _start_corpus(args, review_profile)
+    except AgentConfigurationError as exc:
+        _print_configuration_error(exc)
+        return 2
     except (OSError, TypeError, ValueError) as exc:
         _print_json(
             {"error": "invalid_request", "message": str(exc)}, stream=sys.stderr
@@ -375,47 +381,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         if args.command == "evidence-decide":
-            if not args.reason.strip():
-                raise ValueError("decision reason must be nonblank")
-            activity = ActivityCoordinator.for_artifact_root(args.artifacts)
-            with activity.resume_execution(args.run_id):
-                run = store.get_run(args.run_id)
-                if (
-                    run.status != RunStatus.WAITING
-                    or run.current_stage
-                    != WorkflowStage.AWAITING_EVIDENCE_REVIEW
-                ):
-                    raise ValueError(
-                        "evidence decisions require the evidence review gate"
-                    )
-                claim_results = [
-                    item
-                    for item in store.list_claim_verifications(args.run_id)
-                    if item.claim_id == args.claim_id and item.blocking
-                ]
-                if not claim_results:
-                    raise ValueError(
-                        "claim has no blocking verification result"
-                    )
-                if args.action == "accept_risk" and any(
-                    item.status
-                    != VerificationStatus.FULL_TEXT_UNAVAILABLE
-                    for item in claim_results
-                ):
-                    raise ValueError(
-                        "accept_risk is allowed only for unavailable full text"
-                    )
-                decision = EvidenceReviewDecision.create(
-                    args.run_id,
-                    args.claim_id,
-                    args.action,
-                    args.reason.strip(),
-                    "human-cli",
-                    verification_fingerprints=tuple(
-                        item.fingerprint for item in claim_results
-                    ),
-                )
-                store.put_evidence_review_decision(decision)
+            decision = record_evidence_decision(
+                store,
+                ActivityCoordinator.for_artifact_root(args.artifacts),
+                args.run_id,
+                args.claim_id,
+                args.action,
+                args.reason,
+                actor="human-cli",
+                verification_fingerprints=args.verification_fingerprints,
+            )
             _print_json(decision.to_dict())
             return 0
         if args.command == "import-pdf":
@@ -508,9 +483,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         artifact_store,
                         args.run_id,
                     )
-                    full_text_enabled = load_resume_full_text(
-                        artifact_store,
-                        args.run_id,
+                    verification_mode = load_resume_verification_mode(
+                        artifact_store, args.run_id
                     )
                     review_profile = load_resume_profile(artifact_store, args.run_id)
                     budget = enabled_budget(
@@ -523,8 +497,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         providers=providers,
                         max_results=max_results,
                         query_texts=query_texts,
-                        full_text_enabled=full_text_enabled,
+                        full_text_enabled=verification_mode is not None,
                         review_profile=review_profile,
+                        **({"verification_mode": verification_mode} if verification_mode else {}),
                         **({"research_budget": budget} if budget else {}),
                     )
                     run = engine.resume(args.run_id)
@@ -545,6 +520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.artifacts,
                 discovery_enabled=args.discover,
                 full_text_enabled=args.full_text,
+                **({"verification_mode": verification_mode} if verification_mode else {}),
                 providers=tuple(args.providers),
                 max_results=args.max_results,
                 query_texts=tuple(args.query),

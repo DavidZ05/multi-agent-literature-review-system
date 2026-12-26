@@ -62,6 +62,15 @@ supplemental research, not the review. If new candidates appear, decide on
 each at the corpus gate and resume again. A search with no new candidates
 does not require another empty-corpus review.
 
+## Request a search during evidence review
+
+For [full-text runs](claim-verification.md), `request_search` is a separate
+way to raise an evidence gap. Every blocker on the claim must be `not_found`
+or `partially_supported`. The run must still allow a supplemental round.
+A missing PDF, contradiction or cross-study conflict does not qualify.
+Save the decision and resume. The same budget, manual query decision (when
+enabled) and human paper approvals apply. This does not reset the round count.
+
 ## Set limits
 
 Use these `start` options or the matching fields in the Workbench.
@@ -107,6 +116,8 @@ Check the remaining `gaps` against the sources before relying on the draft.
 | `cost_unknown` | Check model names, pricing and reported token counts. |
 | `provider_failure` | Inspect provider events and discovery attempts. |
 
-A stop reason ends additional searches. It does not mark the review
+A stop reason ends the current search loop. If `gaps_resolved` was recorded,
+a later eligible evidence request can still use a remaining round.
+A stop reason does not mark the review
 successful or waive a blocking check. For interruptions or stale decisions,
 see [recovery after interruption](reliability.md#recovery-after-interruption).

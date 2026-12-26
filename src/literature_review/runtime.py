@@ -54,6 +54,7 @@ def build_engine(
     *,
     discovery_enabled: bool = False,
     full_text_enabled: bool = False,
+    verification_mode: str | None = None,
     providers: tuple[str, ...] = ("arxiv", "semantic_scholar"),
     max_results: int = 10,
     query_texts: tuple[str, ...] = (),
@@ -72,6 +73,9 @@ def build_engine(
             raise ValueError("discovery queries must match the approved research plan")
         query_texts = review_profile.queries
     environment = os.environ if environment is None else environment
+    if not full_text_enabled and verification_mode not in (None, "deterministic"):
+        raise ValueError("hybrid verification requires --full-text")
+    verification_client = api_client
     provider_registry = provider_registry or build_provider_registry()
     agent_factory = agent_factory or build_agent_factory()
     runtime_config = AgentRuntimeConfig.from_env(environment)
@@ -142,11 +146,16 @@ def build_engine(
             }
         )
     if full_text_enabled:
+        from src.literature_review.verification.settings import VerificationSettings
+        verification = VerificationSettings.from_env(environment, verification_mode)
+        workflow_config["verification"] = verification.public_dict()
         handlers.update(
             {
                 WorkflowStage.ACQUIRING_DOCUMENTS: DocumentAcquisitionHandler(),
                 WorkflowStage.INDEXING_EVIDENCE: EvidenceIndexingHandler(),
-                WorkflowStage.CLAIM_VERIFICATION: ClaimVerificationHandler(),
+                WorkflowStage.CLAIM_VERIFICATION: ClaimVerificationHandler(
+                    settings=verification, api_client=verification_client,
+                ),
                 WorkflowStage.AWAITING_EVIDENCE_REVIEW: EvidenceReviewGateHandler(),
                 WorkflowStage.EVALUATING: EvaluationHandler(
                     runtime_config,
@@ -276,6 +285,20 @@ def load_resume_full_text(
     if not isinstance(enabled, bool):
         raise TypeError("stored full_text_enabled must be a boolean")
     return enabled
+
+
+def load_resume_verification_mode(artifact_store: LocalArtifactStore, run_id: str) -> str | None:
+    if not load_resume_full_text(artifact_store, run_id):
+        return None
+    config = artifact_store.read_json(run_id, "inputs/research_request.json")["runtime_config"]
+    if "verification" not in config:
+        return "deterministic"
+    settings = config["verification"]
+    if not isinstance(settings, dict) or settings.get("mode") not in (
+        "deterministic", "hybrid", "hybrid_adjudication"
+    ):
+        raise ValueError("invalid saved verification mode")
+    return settings["mode"]
 
 
 def retry_discovery(
@@ -434,6 +457,7 @@ __all__ = [
     "load_resume_profile",
     "load_resume_budget",
     "load_resume_full_text",
+    "load_resume_verification_mode",
     "load_resume_settings",
     "retry_discovery",
 ]

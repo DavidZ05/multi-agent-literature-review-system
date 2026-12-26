@@ -8,15 +8,52 @@ from src.literature_review.verification.models import AtomicClaim, ClaimType
 
 
 _CITATION = CITATION_PATTERN
-_SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*])")
-_FACTUAL_CUES = re.compile(
-    r"\b(?:is|are|was|were|has|have|shows?|reports?|introduces?|"
+_SENTENCE_BOUNDARY = re.compile(
+    r"(?<=[.!?])(?<!\bet al\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bFig\.)(?<!\bvs\.)"
+    r"\s+(?=[A-Z0-9`*])"
+)
+_VERBS = (
+    r"show(?:s|ed|n)?|report(?:s|ed)?|introduce[sd]?|"
     r"proposes?|proposed|evaluates?|evaluated|improves?|improved|"
     r"reduces?|reduced|increases?|increased|decreases?|decreased|"
     r"demonstrates?|demonstrated|finds?|found|uses?|used|stores?|stored|"
-    r"retrieves?|retrieved)\b",
-    re.IGNORECASE,
+    r"retrieve[sd]?|(?:out|under)?perform(?:s|ed)?|achieve[sd]?|"
+    r"support(?:s|ed)?|maintain(?:s|ed)?|enable[sd]?|require[sd]?|"
+    r"lower(?:s|ed)?|raise[sd]?|exceed(?:s|ed)?|match(?:es|ed)?|"
+    r"reach(?:es|ed)?|preserve[sd]?|enhance[sd]?|provide[sd]?|"
+    r"generate[sd]?|handle[sd]?|predict(?:s|ed)?|rose|fell"
 )
+_FACTUAL_CUES = re.compile(rf"\b(?:{_VERBS}|is|are|was|were|has|have|had)\b", re.I)
+_AUX = (
+    r"can|cannot|may|might|could|will|would|must|should|shall|"
+    r"does|do|did|has|have|had|is|are|was|were|be|been|"
+    r"(?:does|do|did|has|have|had|is|are|was|were|could|would|should|ca|wo)n['\u2019]t"
+)
+_MODIFIER = (
+    r"not|never|only|also|even|often|sometimes|rarely|generally|consistently|significantly|"
+    r"substantially|slightly|typically|potentially|always|necessarily|reliably|"
+    r"fails? to|failed to|unlikely to|likely to|shown to|reported to|found to"
+)
+_PREDICATE = re.compile(
+    rf"(?<![\w\[-])(?:(?:{_MODIFIER})\s+){{0,4}}(?P<verb>{_AUX}|{_VERBS})(?![\w\]-])",
+    re.I,
+)
+_AUXILIARY = re.compile(_AUX, re.I)
+_BASE_AUX = re.compile(
+    r"\b(?:do|does|did|can|cannot|may|might|could|would|will|to|must|should)\b", re.I
+)
+_SHARED_PREFIX = re.compile(rf"(?:(?:{_AUX}|{_MODIFIER})\s+){{1,8}}", re.I)
+_CONDITION = re.compile(r"^(?:when|if|unless|although|while|because|even if|provided that)\b", re.I)
+_NESTED = re.compile(r"\b(?:that|which|who|whether|unless|when|if|not only)\b", re.I)
+_TRAILING_CONDITION = re.compile(r"\b(?:unless|when|if|only (?:under|in|on|for))\b", re.I)
+_SEPARATOR = re.compile(
+    r"[()\[\]{}\"\u201c\u201d]|;\s*|,\s+(?:(?:and|but|whereas|while|or)\s+)?"
+    r"|\s+(?:and|but|whereas|while|or)\s+",
+    re.I,
+)
+_MAX_CLAUSES = 12
+_MAX_BOUNDARIES = 64
+_MAX_SENTENCE_LENGTH = 4096
 _OPINION_CUES = re.compile(
     r"\b(?:we argue|we recommend|should|could|may be|in our view|future work)\b",
     re.IGNORECASE,
@@ -95,10 +132,8 @@ class ClaimExtractor:
         for paragraph_number, (paragraph_section, paragraph) in enumerate(paragraphs):
             for sentence_number, sentence in enumerate(_split_sentences(paragraph)):
                 for clause_number, clause in enumerate(_split_atomic_clauses(sentence)):
-                    text = clause.strip()
-                    if not text:
-                        continue
-                    citation_keys = tuple(dict.fromkeys(_CITATION.findall(text)))
+                    citation_keys = tuple(dict.fromkeys(_CITATION.findall(clause)))
+                    text = _strip_trailing_references(clause) if citation_keys else clause
                     claim_type = _classify(text, citation_keys)
                     requires_citation = claim_type in {
                         ClaimType.FACTUAL,
@@ -113,7 +148,9 @@ class ClaimExtractor:
                             citation_keys=citation_keys,
                             section=paragraph_section,
                             paragraph_index=paragraph_number,
-                            sentence_index=sentence_number * 100 + clause_number,
+                            sentence_index=sentence_number,
+                            original_text=sentence,
+                            clause_index=clause_number,
                             requires_citation=requires_citation,
                         )
                     )
@@ -121,22 +158,131 @@ class ClaimExtractor:
 
 
 def _split_sentences(paragraph: str) -> list[str]:
-    protected = re.sub(r"\bet al\.\s*", "et al<PERIOD> ", paragraph)
-    protected = re.sub(r"\be\.g\.\s*", "e<PERIOD>g<PERIOD> ", protected)
-    parts = _SENTENCE_BOUNDARY.split(protected)
-    return [part.replace("<PERIOD>", ".") for part in parts]
+    return _SENTENCE_BOUNDARY.split(paragraph)
+
+
+def _strip_trailing_references(clause: str) -> str:
+    """Keep inline attribution, Markdown links, and citation-only subjects intact."""
+    body = clause.rstrip(".!?")
+    end = len(body)
+    for match in reversed(list(_CITATION.finditer(body))):
+        gap = body[match.end():end].strip(" \t,")
+        if gap and not (end < len(body) and gap.lower() == "and"):
+            break
+        end = match.start()
+    content = body[:end].rstrip(" \t,")
+    return content + clause[len(body):] if content else clause
+
+
+def _separators(sentence: str) -> list[re.Match[str]]:
+    boundaries = []
+    depth = 0
+    quoted = False
+    for match in _SEPARATOR.finditer(sentence):
+        token = match[0]
+        if token in '"\u201c\u201d':
+            quoted = not quoted
+        elif not quoted:
+            if token in "([{":
+                depth += 1
+            elif token in ")]}":
+                depth = max(0, depth - 1)
+            elif not depth:
+                boundaries.append(match)
+                if len(boundaries) == _MAX_BOUNDARIES:
+                    break
+    return boundaries
+
+
+def _shared_subject(left: str, predicate: re.Match[str], following: re.Match[str],
+                    joiner: str) -> str:
+    # Never move a reference from the original subject to a new claim.
+    subject = _CITATION.sub("", left[:predicate.start()]).strip()
+    if not subject or len(subject) > 180:
+        return ""
+    verb = following["verb"].lower()
+    if _AUXILIARY.fullmatch(verb) and verb not in {"be", "been"}:
+        return subject
+    prefix = _SHARED_PREFIX.match(left, predicate.start())
+    if prefix:
+        # Contrast starts a new predicate, not a continuation of "never" or "not".
+        if joiner in {"but", "whereas", "while", ";"}:
+            modal = re.match(r"(?:may|might|can|could|would|will|should|must)\b", prefix[0], re.I)
+            if modal and not verb.endswith(("s", "ed")):
+                return subject + " " + modal[0]
+            return subject
+        # "did not improve ... but reduced ..." changes to a finite verb,
+        # unlike "did not improve ... or reduce ...".
+        if verb.endswith("s") and _AUXILIARY.fullmatch(predicate["verb"]):
+            return subject
+        if (
+            _BASE_AUX.search(prefix[0]) and verb.endswith(("s", "ed"))
+            and not re.search(r"\b(?:have|been|be)\b", prefix[0], re.I)
+        ):
+            return subject
+        subject += " " + prefix[0].strip()
+    return subject
 
 
 def _split_atomic_clauses(sentence: str) -> list[str]:
-    return [
-        clause.strip()
-        for clause in re.split(
-            r"\s*;\s+|,\s+(?:but|whereas|while)\s+",
-            sentence,
-            flags=re.IGNORECASE,
+    if len(sentence) > _MAX_SENTENCE_LENGTH:
+        return [sentence]
+    boundaries = _separators(sentence)
+    clauses: list[str] = []
+    start = 0
+    prefix = ""
+    for index, boundary in enumerate(boundaries):
+        if len(clauses) == _MAX_CLAUSES - 1:
+            break
+        stop = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(sentence)
+        left = (prefix + sentence[start:boundary.start()]).strip()
+        right = sentence[boundary.end():stop].strip()
+        if not left or not right:
+            continue
+        joiner = boundary[0].strip().lstrip(",").strip().lower()
+        # A fronted condition is part of the shared subject context, not a claim.
+        offset = 0
+        if _CONDITION.match(left):
+            offset = left.find(",") + 1
+            if not offset and joiner != ";":
+                continue
+        predicate = _PREDICATE.search(left, offset)
+        following = _PREDICATE.search(right)
+        next_prefix = ""
+        # Preserve explicit contrasts even when the domain verbs are unfamiliar.
+        independent = joiner == ";" or (
+            joiner in {"whereas", "while", "but"}
+            and _CITATION.search(left) is not None
+            and _CITATION.search(right) is not None
         )
-        if clause.strip()
-    ]
+        if not independent:
+            if not predicate or not following or not left[predicate.end():].strip():
+                continue
+            if _NESTED.search(left, offset):
+                continue
+            if not _CITATION.search(left) and _TRAILING_CONDITION.search(right):
+                continue
+            if joiner == "or" and not re.search(r"\b(?:not|never|cannot)\b", left, re.I):
+                continue
+            # Paired measurements with one reference need joint anchor checking.
+            if (
+                joiner == "and" and following.start() and not _CITATION.search(left)
+                and re.search(r"\b\d", left) and re.search(r"\b\d", right)
+            ):
+                continue
+        if predicate and following and following.start() == 0:
+            subject = _shared_subject(left, predicate, following, joiner)
+            if not subject and not independent:
+                continue
+            if subject:
+                next_prefix = subject + " "
+        clauses.append(left)
+        prefix = next_prefix
+        start = boundary.end()
+    tail = (prefix + sentence[start:]).strip()
+    if tail:
+        clauses.append(tail)
+    return clauses
 
 
 def _classify(text: str, citation_keys: tuple[str, ...]) -> ClaimType:

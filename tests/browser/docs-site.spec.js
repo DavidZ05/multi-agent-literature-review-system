@@ -25,9 +25,18 @@ test("renders the public documentation without responsive overflow", async ({ pa
   }
 });
 
-test("v0.9.1 links to the supplemental research guide", async ({ page }) => {
+test("v0.9.2 links to scoped claim verification and the new decisions", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator(".lr-release")).toContainText("v0.9.1");
+  await expect(page.locator(".lr-release")).toContainText("v0.9.2");
+  await page.goto("/releases/v0.9.2/");
+  await page.getByRole("link", { name: "claim verification guide", exact: true }).click();
+  await expect(page).toHaveURL(/\/claim-verification\/$/);
+  for (const term of ["hybrid_adjudication", "request_search", "acknowledge_conflict"]) {
+    await expect(page.locator("article")).toContainText(term);
+  }
+});
+
+test("v0.9.1 links to the supplemental research guide", async ({ page }) => {
   await page.goto("/releases/v0.9.1/");
   await expect(page.locator("article h1")).toContainText("v0.9.1");
   await page.locator("article a[href*='supplemental-discovery']").first().click();

@@ -380,7 +380,10 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
     def _start_run(self, body: Mapping[str, object]) -> dict[str, object]:
         required = {"topic", "corpus_path", "discover", "providers", "max_results"}
-        optional = {"queries", "full_text", "research_plan", "plan_approved", "research_budget"}
+        optional = {
+            "queries", "full_text", "verification_mode", "research_plan",
+            "plan_approved", "research_budget",
+        }
         if not required <= set(body) or set(body) - required - optional:
             raise _APIError(400, "invalid_request", "Request validation failed.")
         plan = approved_plan(body)
@@ -402,6 +405,10 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             corpus_path=Path(corpus) if corpus and corpus.strip() else None,
             discovery_enabled=body["discover"],  # type: ignore[arg-type]
             full_text_enabled=body.get("full_text", False),  # type: ignore[arg-type]
+            verification_mode=(
+                self._string_field(body, "verification_mode")
+                if "verification_mode" in body else None
+            ),
             providers=body["providers"],  # type: ignore[arg-type]
             max_results=body["max_results"],  # type: ignore[arg-type]
             query_texts=tuple(queries),
@@ -443,12 +450,22 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 action=self._string_field(body, "action"),
             )
         if action == "evidence-decision":
-            self._require_fields(body, {"claim_id", "action", "reason"})
+            fields = {"claim_id", "action", "reason"}
+            fingerprints = None
+            if "verification_fingerprints" in body:
+                fields.add("verification_fingerprints")
+                fingerprints = body["verification_fingerprints"]
+                if not isinstance(fingerprints, list) or not all(
+                    isinstance(item, str) for item in fingerprints
+                ):
+                    raise ValueError("verification_fingerprints must be a list of strings")
+            self._require_fields(body, fields)
             return 200, self.server.workbench_service.decide_evidence(
                 run_id,
                 self._string_field(body, "claim_id"),
                 self._string_field(body, "action"),
                 self._string_field(body, "reason"),
+                verification_fingerprints=fingerprints,
             )
         if action == "import-pdf":
             self._require_fields(body, {"citation_key", "pdf_path"})

@@ -136,6 +136,11 @@ candidates as usual. The initial `--max-results` does not set the
 supplemental limit. See [all limits and stop reasons](../site/supplemental-discovery.md)
 and [API usage pricing](configuration.md#model-pricing-and-usage).
 
+In a full-text run, you can also [request a search during evidence review](evidence_verification.md#inspect-and-repair-evidence)
+for missing or partial passage support. This uses the existing supplemental
+budget. Resume after the evidence decision, then approve the query proposal
+separately in manual mode. New papers always require human review.
+
 ### Workbench JSON
 
 The local Workbench accepts an optional `research_budget` object on

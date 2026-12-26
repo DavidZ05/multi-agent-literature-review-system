@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import ipaddress
 import math
 from typing import Any, Mapping
@@ -106,9 +106,13 @@ class AgentRuntimeConfig:
         return config
 
     @classmethod
-    def _agent_overrides(cls, values: Mapping[str, str]) -> dict[str, dict[str, Any]]:
+    def _agent_overrides(
+        cls, values: Mapping[str, str], agent_ids: tuple[str, ...] | None = None
+    ) -> dict[str, dict[str, Any]]:
         overrides: dict[str, dict[str, Any]] = {}
-        for agent_id in cls._agent_ids():
+        if agent_ids is None:
+            agent_ids = cls._agent_ids()
+        for agent_id in agent_ids:
             prefix = f"{agent_id.upper()}_AGENT_"
             raw_values = {
                 "api_base_url": values.get(f"{prefix}API_BASE_URL", "").strip(),
@@ -142,6 +146,47 @@ class AgentRuntimeConfig:
                 overrides[agent_id] = cleaned
         return overrides
 
+    @classmethod
+    def _check_key_inheritance(
+        cls, agent_id: str, default: AgentAPISettings, overrides: Mapping[str, Any]
+    ) -> None:
+        url = overrides.get("api_base_url")
+        if not url or overrides.get("api_key") or not default.api_key:
+            return
+
+        def origin(value: str) -> tuple[str, str | None, int]:
+            cls._validate_api_base_url(value, agent_id)
+            parsed = urlsplit(value)
+            port = parsed.port
+            if port is None:
+                port = 443 if parsed.scheme == "https" else 80
+            return parsed.scheme, parsed.hostname, port
+
+        if not default.api_base_url or origin(url) != origin(default.api_base_url):
+            raise AgentConfigurationError(
+                f"{agent_id.upper()}_AGENT_API_KEY is required for a different API origin"
+            )
+
+    def optional_api_settings(
+        self,
+        agent_id: str,
+        environment: Mapping[str, str],
+        *,
+        fallback: AgentAPISettings | None = None,
+    ) -> AgentAPISettings:
+        """Resolve an explicitly enabled API role outside the writing pipeline."""
+        overrides = self._agent_overrides(environment, (agent_id,)).get(agent_id, {})
+        default = fallback or self.default_settings()
+        self._check_key_inheritance(agent_id, default, overrides)
+        settings = replace(
+            default,
+            agent_id=agent_id,
+            backend="api",
+            **overrides,
+        )
+        self._validate_api_settings(settings, required_prefix=f"{agent_id.upper()}_AGENT")
+        return settings
+
     @property
     def api_enabled(self) -> bool:
         return self.default_settings().api_enabled
@@ -174,6 +219,7 @@ class AgentRuntimeConfig:
             })
 
         overrides = (self.agent_overrides or {}).get(agent_id, {})
+        self._check_key_inheritance(agent_id, default, overrides)
         return AgentAPISettings(
             agent_id=agent_id,
             backend=self.backend,
@@ -208,27 +254,29 @@ class AgentRuntimeConfig:
             return
 
         for agent_id in self._agent_ids():
-            settings = self.for_agent(agent_id)
-            prefix = f"{agent_id.upper()}_AGENT"
-            self._validate_numeric_settings(
-                f"{prefix}_TEMPERATURE",
-                settings.temperature,
-                f"{prefix}_TIMEOUT_SECONDS",
-                settings.timeout_seconds,
+            self._validate_api_settings(self.for_agent(agent_id))
+
+    @classmethod
+    def _validate_api_settings(
+        cls, settings: AgentAPISettings, *, required_prefix: str = "AGENT"
+    ) -> None:
+        prefix = f"{settings.agent_id.upper()}_AGENT"
+        cls._validate_numeric_settings(
+            f"{prefix}_TEMPERATURE",
+            settings.temperature,
+            f"{prefix}_TIMEOUT_SECONDS",
+            settings.timeout_seconds,
+        )
+        missing = [
+            f"{required_prefix}_{name.upper()}"
+            for name in ("api_base_url", "api_key", "model")
+            if not getattr(settings, name)
+        ]
+        if missing:
+            raise AgentConfigurationError(
+                f"API backend for {settings.agent_id} is missing " + ", ".join(missing)
             )
-            missing = []
-            if not settings.api_base_url:
-                missing.append("AGENT_API_BASE_URL")
-            if not settings.api_key:
-                missing.append("AGENT_API_KEY")
-            if not settings.model:
-                missing.append("AGENT_MODEL")
-            if missing:
-                raise AgentConfigurationError(
-                    f"API backend for {agent_id} is missing "
-                    + ", ".join(missing)
-                )
-            self._validate_api_base_url(settings.api_base_url, agent_id)
+        cls._validate_api_base_url(settings.api_base_url, settings.agent_id)
 
     def public_dict(self) -> dict[str, Any]:
         data = asdict(self)

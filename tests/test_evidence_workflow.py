@@ -106,7 +106,7 @@ class FeedbackAwareOrchestrator:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         revised = isinstance(self.initial_review_feedback, dict)
         claim = (
-            "Reflective memory improved evaluation accuracy and reduced repeated errors "
+            "Reflective memory improved evaluation accuracy [memorypaper] and reduced repeated errors "
             "across later agent trials [memorypaper]."
             if revised
             else "The system achieved ninety percent legal accuracy [memorypaper]."

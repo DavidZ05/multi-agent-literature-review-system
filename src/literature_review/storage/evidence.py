@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 import json
 import sqlite3
 from typing import Protocol
 
 from src.literature_review.documents.models import DocumentRecord, EvidenceChunk
+from src.literature_review.models import RunStatus, WorkflowStage
 from src.literature_review.verification.models import (
     AtomicClaim,
     ClaimVerification,
@@ -17,6 +19,19 @@ class _EvidenceStore(Protocol):
     def _connection(self) -> AbstractContextManager[sqlite3.Connection]: ...
 
     def _require_run(self, run_id: str) -> None: ...
+
+
+@contextmanager
+def _evidence_write(
+    store: _EvidenceStore, run_id: str, connection: sqlite3.Connection | None
+) -> Iterator[sqlite3.Connection]:
+    # A nested sqlite connection context would commit the enclosing import early.
+    if connection is not None:
+        yield connection
+        return
+    store._require_run(run_id)
+    with store._connection() as owned, owned:
+        yield owned
 
 
 class SQLiteEvidenceRepositoryMixin:
@@ -117,13 +132,59 @@ class SQLiteEvidenceRepositoryMixin:
                 ],
             )
 
+    @contextmanager
+    def document_import_transaction(
+        self,
+        document: DocumentRecord,
+        chunks: tuple[EvidenceChunk, ...],
+        claim_ids: tuple[str, ...],
+        verifications: tuple[ClaimVerification, ...],
+        blocking_count: int,
+        *,
+        previous_document_id: str | None = None,
+    ) -> Iterator[None]:
+        """Commit the evidence switch only after the caller publishes its files."""
+        run_id = document.run_id
+        with _evidence_write(self, run_id, None) as connection:
+            # Cancellation can bypass the activity lock during provider calls.
+            # Serialize the gate check with cancellation and the evidence switch.
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                """SELECT d.document_id FROM runs r JOIN documents d ON d.run_id=r.run_id
+                WHERE r.run_id=? AND r.status=? AND r.current_stage=? AND d.citation_key=?""",
+                (run_id, RunStatus.WAITING.value, WorkflowStage.AWAITING_EVIDENCE_REVIEW.value,
+                 document.citation_key),
+            ).fetchone()
+            if row is None or (previous_document_id is not None and row[0] != previous_document_id):
+                raise ValueError("PDF import cancelled: workflow stage or source document changed")
+            self.replace_document_with_chunks(document, chunks, _connection=connection)
+            if claim_ids:
+                self.replace_claim_verifications(
+                    run_id, claim_ids, verifications, _connection=connection
+                )
+            self._insert_event(
+                connection,
+                run_id,
+                "document_imported",
+                {
+                    "citation_key": document.citation_key,
+                    "sha256": document.sha256 or "",
+                    "page_count": document.page_count,
+                    "chunk_count": len(chunks),
+                    "blocking_claim_count": blocking_count,
+                },
+                WorkflowStage.AWAITING_EVIDENCE_REVIEW,
+            )
+            yield
+
     def replace_document_with_chunks(
         self: _EvidenceStore,
         document: DocumentRecord,
         chunks: list[EvidenceChunk] | tuple[EvidenceChunk, ...],
+        *,
+        _connection: sqlite3.Connection | None = None,
     ) -> None:
         """Atomically replace one citation's document record and evidence index."""
-        self._require_run(document.run_id)
         if any(
             chunk.run_id != document.run_id
             or chunk.document_id != document.document_id
@@ -131,7 +192,7 @@ class SQLiteEvidenceRepositoryMixin:
             for chunk in chunks
         ):
             raise ValueError("evidence chunks must match the replacement document")
-        with self._connection() as connection, connection:
+        with _evidence_write(self, document.run_id, _connection) as connection:
             connection.execute(
                 """DELETE FROM documents
                 WHERE run_id=? AND citation_key=? AND document_id<>?""",
@@ -278,8 +339,9 @@ class SQLiteEvidenceRepositoryMixin:
         run_id: str,
         claim_ids: list[str] | tuple[str, ...],
         verifications: list[ClaimVerification] | tuple[ClaimVerification, ...],
+        *,
+        _connection: sqlite3.Connection | None = None,
     ) -> None:
-        self._require_run(run_id)
         unique_claim_ids = tuple(dict.fromkeys(claim_ids))
         if any(
             item.run_id != run_id or item.claim_id not in unique_claim_ids
@@ -289,11 +351,12 @@ class SQLiteEvidenceRepositoryMixin:
                 "claim verifications must match the supplied run and claims"
             )
         if not unique_claim_ids:
+            self._require_run(run_id)
             if verifications:
                 raise ValueError("claim_ids cannot be empty when results are supplied")
             return
         placeholders = ",".join("?" for _ in unique_claim_ids)
-        with self._connection() as connection, connection:
+        with _evidence_write(self, run_id, _connection) as connection:
             rows = connection.execute(
                 f"""SELECT claim_id FROM atomic_claims
                 WHERE run_id=? AND claim_id IN ({placeholders})""",

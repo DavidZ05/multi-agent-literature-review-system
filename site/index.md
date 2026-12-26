@@ -18,7 +18,7 @@ multi-agent drafting, citation verification, and reproducible audit export.
 [View on GitHub](https://github.com/DavidZ05/multi-agent-literature-review-system){ .md-button }
 </div>
 
-<p class="lr-release">Current release: <strong>v0.9.1</strong> · Python 3.11–3.12 · macOS and Linux</p>
+<p class="lr-release">Current release: <strong>v0.9.2</strong> · Python 3.11–3.12 · macOS and Linux</p>
 </div>
 
 <figure class="lr-workbench-shot">
@@ -28,11 +28,12 @@ multi-agent drafting, citation verification, and reproducible audit export.
 
 ## Research workflow, not a chat transcript
 
-In [v0.9.1](releases/v0.9.1.md), an evidence gap can trigger a
-[supplemental search](supplemental-discovery.md). Review the proposed queries
-yourself or let the workflow send them within limits you set. In either mode,
-you decide which papers Writer can cite. Follow each round and its usage in
-**Research progress**.
+In [v0.9.2](releases/v0.9.2.md), [check each claim](claim-verification.md)
+against passages from its cited papers. Start with local rules or opt into
+model review. If two studies appear to disagree, compare their conditions
+in the Workbench. When evidence is missing, you can request a
+[supplemental search](supplemental-discovery.md) within the run's budget.
+You still decide which new papers Writer can cite.
 
 <div class="lr-principles" markdown>
 <div markdown>

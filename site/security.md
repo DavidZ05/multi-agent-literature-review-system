@@ -20,6 +20,23 @@ Research plans can appear in equivalent CLI commands, model prompts and
 audit exports. Keep secrets out of plans and inspect saved agent outputs
 before sharing an export.
 
+## Full-text verification
+
+PDF acquisition can contact remote hosts. The default `deterministic`
+verifier checks extracted text locally, even with API drafting. To keep
+verification local when the environment sets a hybrid default, choose
+`--full-text --verification-mode deterministic` explicitly.
+
+`hybrid` sends each assessed claim, its citation key, selected chunk IDs and
+passage text to the semantic verifier. `hybrid_adjudication` can send that
+material to a second endpoint. This applies even with local drafting and
+can include newly imported PDFs. Check that you may share those extracts
+and review each provider's retention terms before opting in.
+
+The evidence panel renders text, not model HTML. It checks quoted text
+against stored passages; that cannot establish that the interpretation
+is correct. Treat explanations, source content and exports as untrusted.
+
 ## Supplemental queries
 
 The local gap check can build queries from the topic, approved keywords and
