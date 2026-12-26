@@ -13,6 +13,8 @@ from src.literature_review.documents.acquisition import (
 from src.literature_review.documents.index import EvidenceIndexer
 from src.literature_review.documents.models import DocumentRecord, EvidenceChunk
 from src.literature_review.documents.parser import PDFParser
+from src.literature_review.documents.options import parse_source, saved_language
+from src.literature_review.documents.ocr import OCRUnavailable
 from src.literature_review.documents.publication import publish_import, reconcile
 from src.literature_review.models import RunStatus, WorkflowStage
 from src.literature_review.observability import track_stage
@@ -92,13 +94,20 @@ class DocumentImportService:
                 source_label=existing.source_url,
                 relative_path=staging_path,
             )
-            staged = self.parser.parse(
-                acquired,
-                self.artifact_store.path_for(run_id, staging_path),
-            )
+            language = saved_language(self.artifact_store, run_id, store=self.store)
+            try:
+                staged = parse_source(
+                    self.parser, acquired, self.artifact_store, language,
+                    lambda: self.store.get_run(run_id).status == RunStatus.CANCELLED,
+                )
+            except OCRUnavailable as exc:
+                raise ValueError(str(exc)) from exc
+            except InterruptedError:
+                raise ValueError("PDF import cancelled; previous evidence was kept") from None
             parsed = replace(
                 staged,
-                document=replace(staged.document, relative_path=final_path),
+                document=replace(staged.document, relative_path=final_path,
+                                 has_abstract=existing.has_abstract),
             )
             chunks = self.indexer.build(parsed)
             documents = [
@@ -115,7 +124,17 @@ class DocumentImportService:
             claims = self._latest_claims(run_id)
             verifications: tuple[ClaimVerification, ...] = ()
             blocking_count = 0
-            updates = self._manifests(documents, candidate_chunks, parsed.quality_warnings)
+            # A replacement must not overwrite other PDFs' extraction warnings.
+            index_path = "evidence/index_manifest.json"
+            warnings = {}
+            if self.artifact_store.exists(run_id, index_path):
+                previous = self.artifact_store.read_json(run_id, index_path)
+                warnings = {
+                    entry["document_id"]: entry["quality_warnings"]
+                    for entry in previous["documents"] if "quality_warnings" in entry
+                }
+            warnings[parsed.document.document_id] = list(parsed.quality_warnings)
+            updates = self._manifests(documents, candidate_chunks, warnings)
             updates[f"evidence/parsed/{citation_key}.json"] = parsed.to_dict()
             if claims:
                 verifications, report, feedback = self._verify(
@@ -220,7 +239,7 @@ class DocumentImportService:
     def _manifests(
         documents: list[DocumentRecord],
         chunks: list[EvidenceChunk],
-        imported_quality_warnings: tuple[str, ...],
+        warnings: dict[str, list[str]],
     ) -> dict[str, object]:
         chunk_counts: dict[str, int] = {}
         for chunk in chunks:
@@ -233,8 +252,8 @@ class DocumentImportService:
                 **document.to_dict(),
                 "chunk_count": chunk_counts.get(document.document_id, 0),
             }
-            if document.access_method == "imported":
-                summary["quality_warnings"] = list(imported_quality_warnings)
+            if document.document_id in warnings:
+                summary["quality_warnings"] = warnings[document.document_id]
             summaries.append(summary)
         return {
             "evidence/document_manifest.json": {

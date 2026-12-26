@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from hashlib import sha256
 import inspect
 import json
 from pathlib import Path
@@ -16,9 +17,13 @@ from src.literature_review.discovery.service import (
     DiscoveryService,
 )
 from src.literature_review.corpus import load_papers
+from src.literature_review.documents.ocr import OCRUnavailable
+from src.literature_review.documents.options import parse_source
 from src.literature_review.documents import (
     DocumentAcquirer,
+    DocumentRecord,
     DocumentStatus,
+    EvidenceChunk,
     EvidenceIndexer,
     PDFParser,
 )
@@ -217,7 +222,6 @@ class DocumentAcquisitionHandler:
                 break
             previous = existing.get(paper["citation_key"])
             if previous is not None:
-                from hashlib import sha256
                 from src.literature_review.documents import resolve_pdf_url
 
                 if (previous.access_method == "downloaded"
@@ -234,8 +238,13 @@ class DocumentAcquisitionHandler:
                 paper,
                 context.artifact_store,
             )
-            context.workflow_store.put_document(result.document)
-            manifest.append(result.document.to_dict())
+            abstract = paper.get("abstract")
+            has_abstract = paper.get("has_abstract") is True or (
+                isinstance(abstract, str) and bool(abstract.strip())
+            )
+            document = replace(result.document, has_abstract=has_abstract)
+            context.workflow_store.put_document(document)
+            manifest.append(document.to_dict())
             if result.downloaded and result.document.relative_path:
                 outputs[result.document.relative_path] = context.artifact_store.read_bytes(
                     context.run.run_id,
@@ -252,6 +261,32 @@ class DocumentAcquisitionHandler:
             next_stage=WorkflowStage.INDEXING_EVIDENCE,
             output_artifacts=outputs,
         )
+
+
+def _archive_changed_chunks(
+    context: StageContext, document: DocumentRecord, replacement: tuple[EvidenceChunk, ...],
+) -> None:
+    previous = context.workflow_store.list_evidence_chunks(
+        document.run_id, citation_key=document.citation_key,
+    )
+    # SQLite and the indexer can return the same passages in different orders.
+    if not previous or {c.chunk_id: c for c in previous} == {c.chunk_id: c for c in replacement}:
+        return
+    snapshot = {"document": document.to_dict(), "chunks": [c.to_dict() for c in previous]}
+    content = (json.dumps(snapshot, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    digest = sha256(content).hexdigest()
+    path = f"evidence/history/documents/{document.document_id}/{digest}.json"
+    artifacts = context.artifact_store
+    target = artifacts.path_for(document.run_id, path)
+    if target != artifacts.root.resolve() / "runs" / document.run_id / path:
+        raise ValueError("Invalid evidence history location")
+    # Publish atomically under the run lock before SQLite drops the old passages.
+    # A retry after an interrupted commit must reuse, never replace, this file.
+    if target.exists():
+        if artifacts.hash_file(document.run_id, path) != digest:
+            raise ValueError(f"Archived evidence checksum mismatch: {path}")
+        return
+    artifacts.write_bytes(document.run_id, path, content)
 
 
 class EvidenceIndexingHandler:
@@ -321,14 +356,17 @@ class EvidenceIndexingHandler:
                     error_code=None,
                 )
             try:
-                parsed = self.parser.parse(
-                    source,
-                    context.artifact_store.path_for(
-                        context.run.run_id,
-                        document.relative_path,
-                    ),
+                parsed = parse_source(
+                    self.parser, source, context.artifact_store,
+                    context.runtime_config.get("ocr_language"), context.is_cancelled,
                 )
                 chunks = self.indexer.build(parsed)
+            except OCRUnavailable as exc:
+                raise RetryableStageError(str(exc)) from exc
+            except InterruptedError:
+                if context.is_cancelled():
+                    break
+                raise
             except Exception as exc:
                 if replay:
                     # Keep the committed index intact and the stage resumable.
@@ -341,6 +379,10 @@ class EvidenceIndexingHandler:
                 context.workflow_store.put_document(failed)
                 summaries.append(failed.to_dict())
                 continue
+            if context.is_cancelled():
+                break
+            if replay:
+                _archive_changed_chunks(context, document, chunks)
             context.workflow_store.replace_document_with_chunks(parsed.document, chunks)
             outputs[parsed_path] = parsed.to_dict()
             summaries.append(

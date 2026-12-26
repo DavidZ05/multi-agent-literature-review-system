@@ -15,8 +15,11 @@ flowchart TD
     A -->|Seed only| P{Full text enabled?}
     B --> C[Human corpus review]
     C -->|Resume after decisions| P
-    P -->|Yes| Q[Acquire PDFs and index passages]
-    Q --> S[Search Agent]
+    P -->|Yes| Q[Acquire PDFs and extract native text]
+    Q -->|OCR enabled and page needs it| OCR[Local Tesseract OCR]
+    Q -->|Other pages| IDX[Index available text by page]
+    OCR -->|Accepted text only| IDX
+    IDX --> S[Search Agent]
     P -->|No| S
     S -->|Search report| D[Writer]
     D -->|Draft| CA[Citation Auditor]
@@ -53,7 +56,7 @@ flowchart TD
     AG --> CF
     CF --> T{Evidence gate}
     T -->|No blockers| I
-    T -->|Blocked| U[Human evidence review]
+    T -->|Blocked| U[Review claim and cited page]
     U -->|Import PDF and recheck| BM
     U -->|Request revision and resume| S
     U -->|Eligible search request and resume| M
@@ -79,6 +82,14 @@ history. Material metadata changes invalidate stale approval fingerprints.
 Resolve each pending candidate, then resume. With zero approvals, Writer uses
 the supplied seed corpus. Without seed papers, at least one approval is
 required. Matching source identifiers retain the seed key.
+
+## PDF indexing
+
+Full-text runs try native extraction first. [Optional OCR](configuration.md#local-ocr)
+can recover scanned pages, but only accepted text enters the index. A
+missing engine can pause indexing in [retry_wait](reliability.md#local-ocr-recovery).
+Use the [evidence workspace](evidence-workspace.md) to inspect the passage
+and original page. Source grades and highlights do not decide claim support.
 
 ## Draft and expert feedback
 

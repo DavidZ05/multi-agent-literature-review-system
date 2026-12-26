@@ -56,11 +56,14 @@ def evidence_metrics(claims, verifications):
     priority = [Status.CONTRADICTED, Status.MISSING_CITATION, Status.FULL_TEXT_UNAVAILABLE,
                 Status.NOT_FOUND, Status.UNCERTAIN, Status.PARTIALLY_SUPPORTED, Status.SUPPORTED]
     counts = Counter()
+    grades = Counter()
     conflicts = 0
     for claim in claims:
         if not claim.requires_citation:
             continue
         results = by_claim[claim.claim_id]
+        grade = max((v.audit.get("evidence_grade", "unknown") for v in results), default="E")
+        grades[grade] += 1
         statuses = {v.status for v in results}
         if not complete_results([claim], results):
             statuses.add(Status.UNCERTAIN)
@@ -70,7 +73,8 @@ def evidence_metrics(claims, verifications):
     total = sum(counts.values())
     return {"total": total, "supported": counts["supported"],
             "coverage": counts["supported"] / total if total else 0.0,
-            "status_counts": dict(counts), "conflict_count": conflicts}
+            "status_counts": dict(counts), "conflict_count": conflicts,
+            **({"evidence_grade_counts": dict(grades)} if grades and "unknown" not in grades else {})}
 
 
 def writer_feedback(claims, verifications):

@@ -25,9 +25,19 @@ test("renders the public documentation without responsive overflow", async ({ pa
   }
 });
 
+test("v0.9.3 workspace guide renders the actual reader", async ({ page }) => {
+  await page.goto("/releases/v0.9.3/");
+  await expect(page.locator("article h1")).toContainText("v0.9.3");
+  await page.goto("/evidence-workspace/");
+  await expect(page.locator("article")).toContainText("Tesseract");
+  const shot = page.locator("article img[src*='evidence-workspace.png']").first();
+  await expect(shot).toBeVisible();
+  await expect.poll(() => shot.evaluate((el) => el.naturalWidth)).toBeGreaterThan(700);
+});
+
 test("v0.9.2 links to scoped claim verification and the new decisions", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator(".lr-release")).toContainText("v0.9.2");
+  await expect(page.locator(".lr-release")).toContainText("v0.9.3");
   await page.goto("/releases/v0.9.2/");
   await page.getByRole("link", { name: "claim verification guide", exact: true }).click();
   await expect(page).toHaveURL(/\/claim-verification\/$/);

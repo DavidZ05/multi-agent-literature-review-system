@@ -133,6 +133,17 @@
       deleteRunUnaffected: "The seed corpus and shared provider cache are unaffected.",
       enableDiscovery: "Discover additional literature", providers: "Providers",
       enableFullText: "Download PDFs and verify claims against full text",
+      enableOcr: "Use OCR for scanned pages", ocrLanguage: "OCR language",
+      ocrEnglish: "English", ocrChinese: "Simplified Chinese", ocrBoth: "English + Simplified Chinese",
+      textOnly: "Text only", pdfViewer: "Source PDF", pdfSource: "Source passage",
+      openPdf: "View in PDF", pageNumber: "Page number", previousPage: "Previous page", nextPage: "Next page",
+      zoomIn: "Zoom in", zoomOut: "Zoom out", fitWidth: "Fit to width", retryPage: "Retry page",
+      pageLoading: "Loading page {number}…", pageFailed: "This page could not be displayed.",
+      pageAlt: "{citation}, page {number}", pdfQuality: "Quality: {value}",
+      pdf_native: "Native text", pdf_ocr: "OCR", pdf_unavailable: "Text unavailable",
+      pagePrecise: "Passage highlighted", pageImprecise: "No precise highlight available on this page.",
+      evidenceGrade: "Grade {grade}", grade_A: "Native text", grade_B: "Accepted OCR",
+      grade_C: "Abstract", grade_D: "Metadata", grade_E: "Unavailable", noGrade: "Not graded",
       maxResults: "Maximum results per query", startRun: "Start run",
       reviewProfile: "Review profile", profile_memory: "Memory", profile_general: "General", profile_custom: "Custom",
       discoveryOnly: "Optional. Leave blank to use only papers found by discovery.",
@@ -157,7 +168,7 @@
       agent_reused: "Reused on resume", iteration: "Iteration {number}",
       drafting: "Drafting", reviewing: "Reviewing", revising: "Revising",
       polishing: "Polishing", final_verification: "Final verification", evaluating: "Evaluating",
-      evidenceReview: "Claim evidence review", claim: "Claim", citation: "Citation", pages: "Pages",
+      evidenceReview: "Claim evidence review", claim: "Claim", citation: "Citation", page: "Page", pages: "Pages",
       evidenceTab: "Evidence Review", backToClaims: "Back to claims", sourceSentence: "Source sentence",
       verificationMode: "Claim verification mode", verificationMode_deterministic: "Deterministic",
       verificationMode_hybrid: "Hybrid", verificationMode_hybrid_adjudication: "Hybrid with adjudication",
@@ -180,7 +191,7 @@
       claim_factual: "Factual", claim_synthesis: "Synthesis", claim_opinion: "Opinion",
       claim_transition: "Transition", claim_scope: "Scope",
       claimEvidence: "Claim evidence", noEvidenceClaims: "No claim evidence is available yet.",
-      evidenceSummary: "{documents} documents · {claims} claims · {blocking} blocking",
+      evidenceSummary: "Documents: {documents} · Claims: {claims} · Blocking: {blocking}",
       verification_supported: "Supported", verification_partially_supported: "Partially supported",
       verification_contradicted: "Contradicted", verification_not_found: "Not found",
       verification_full_text_unavailable: "Full text unavailable",
@@ -351,6 +362,17 @@
       deleteRunUnaffected: "种子语料库和共享检索平台缓存不受影响。",
       enableDiscovery: "检索更多文献", providers: "检索平台",
       enableFullText: "下载 PDF，并按全文证据核验论断",
+      enableOcr: "对扫描页使用 OCR 文字识别", ocrLanguage: "OCR 识别语言",
+      ocrEnglish: "英语", ocrChinese: "简体中文", ocrBoth: "英语 + 简体中文",
+      textOnly: "仅看文本", pdfViewer: "PDF 原页", pdfSource: "来源片段",
+      openPdf: "在 PDF 中查看", pageNumber: "页码", previousPage: "上一页", nextPage: "下一页",
+      zoomIn: "放大", zoomOut: "缩小", fitWidth: "适应宽度", retryPage: "重新加载此页",
+      pageLoading: "正在加载第 {number} 页…", pageFailed: "无法显示此页。",
+      pageAlt: "{citation}，第 {number} 页", pdfQuality: "质量：{value}",
+      pdf_native: "原生文本", pdf_ocr: "OCR 识别", pdf_unavailable: "文本不可用",
+      pagePrecise: "已高亮证据片段", pageImprecise: "此页无法精确定位，未显示高亮。",
+      evidenceGrade: "等级 {grade}", grade_A: "原生文本", grade_B: "已采纳的 OCR 文本",
+      grade_C: "摘要", grade_D: "元数据", grade_E: "不可用", noGrade: "未评级",
       maxResults: "每条查询的最大结果数", startRun: "开始运行",
       reviewProfile: "综述模式", profile_memory: "记忆研究", profile_general: "通用", profile_custom: "自定义",
       discoveryOnly: "可选。留空时仅使用本次检索发现的论文。",
@@ -375,7 +397,7 @@
       agent_reused: "继续运行时复用了已有结果", iteration: "第 {number} 轮",
       drafting: "起草", reviewing: "审阅", revising: "修订",
       polishing: "润色", final_verification: "最终核验", evaluating: "评估",
-      evidenceReview: "论断证据审查", claim: "论断", citation: "引用", pages: "页码",
+      evidenceReview: "论断证据审查", claim: "论断", citation: "引用", page: "页码", pages: "页码",
       evidenceTab: "证据审查", backToClaims: "返回论断列表", sourceSentence: "原始句子",
       verificationMode: "论断核验模式", verificationMode_deterministic: "确定性核验",
       verificationMode_hybrid: "混合核验", verificationMode_hybrid_adjudication: "混合核验与裁决",
@@ -480,6 +502,8 @@
     selectedClaimId: null,
     evidenceFilter: "all",
     evidenceChanged: false,
+    pdf: null,
+    importingPdf: false,
     filter: "pending",
     detailState: "empty",
     detailError: "",
@@ -648,6 +672,7 @@
     });
     document.querySelectorAll("[data-i18n-aria]").forEach((element) => {
       element.setAttribute("aria-label", t(element.dataset.i18nAria));
+      if (element.closest(".pdf-toolbar")) element.title = t(element.dataset.i18nAria);
     });
     document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => {
       element.setAttribute("placeholder", t(element.dataset.i18nPlaceholder));
@@ -681,6 +706,7 @@
   }
 
   function connectEventStream() {
+    if (state.eventStream) return;
     if (state.stopped || typeof window.EventSource !== "function") {
       renderStreamState();
       return;
@@ -726,6 +752,8 @@
       response = await fetch(path, {
         method,
         headers,
+        signal: options.signal,
+        cache: options.cache,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
         credentials: "same-origin"
       });
@@ -1842,11 +1870,10 @@
 
   function renderCandidateDetail() {
     const candidate = state.view === "literature" && selectedCandidate();
-    const claim = state.view === "evidence" && selectedClaim();
+    const claim = state.view === "evidence" && state.detail?.evidence?.enabled && selectedClaim();
     const aside = byId("candidate-detail");
-    aside.hidden = state.view !== "literature" && !claim;
-    aside.setAttribute("aria-labelledby", claim ? "evidence-claim-title"
-      : candidate ? "candidate-title" : "candidate-state-title");
+    aside.hidden = state.view !== "literature";
+    aside.setAttribute("aria-labelledby", candidate ? "candidate-title" : "candidate-state-title");
     byId("workbench-shell").classList.toggle("wide-view", aside.hidden);
     const run = state.detail && state.detail.run;
     const approvalGateOpen = Boolean(
@@ -1854,9 +1881,11 @@
       && run.status === "waiting"
       && run.current_stage === "awaiting_corpus_approval"
     );
-    byId("candidate-empty").hidden = Boolean(candidate || claim);
-    byId("candidate-content").hidden = !candidate || Boolean(claim);
+    byId("candidate-empty").hidden = Boolean(candidate);
+    byId("candidate-content").hidden = !candidate;
+    byId("evidence-workspace").hidden = !claim;
     byId("evidence-detail").hidden = !claim;
+    if (!claim) clearPdf();
     byId("approval-form").querySelectorAll("input, textarea, button").forEach((control) => {
       control.disabled = state.pending
         || (Boolean(state.candidateRefreshError || state.detailError) && control.tagName === "BUTTON")
@@ -1894,17 +1923,177 @@
   function passagePages(passage) {
     if (!passage?.page_start) return "";
     const end = passage.page_end;
-    return t("pages") + " " + passage.page_start + (end && end !== passage.page_start ? "–" + end : "");
+    return t(end && end !== passage.page_start ? "pages" : "page") + " " + passage.page_start + (end && end !== passage.page_start ? "–" + end : "");
   }
 
-  function renderVerification(result) {
+  function clearPdf() {
+    state.pdf?.request?.abort();
+    state.pdf = null;
+    byId("pdf-viewer").hidden = true;
+    byId("pdf-sheet").replaceChildren();
+    byId("pdf-source").replaceChildren();
+  }
+
+  function syncPdf(claim, sources, initialIndex = 0) {
+    if (state.stopped) return;
+    if (!sources.length || byId("evidence-text-only").checked || state.importingPdf
+        || state.detailError || state.candidateRefreshError) {
+      clearPdf();
+      return;
+    }
+    // Polls with identical evidence must preserve the reader's page, zoom and scroll.
+    const key = JSON.stringify([state.selectedRunId, claim.claim_id, evidenceIdentity(claim), sources]);
+    const changed = key !== state.pdf?.key;
+    if (changed) {
+      clearPdf();
+      state.pdf = { key, sources, index: 0, zoom: 100 };
+    }
+    const pdf = state.pdf;
+    const select = byId("pdf-source");
+    if (changed || pdf.language !== state.language) {
+      pdf.language = state.language;
+      select.replaceChildren(...sources.map(({ citation, passage }, i) => new Option(
+        [i + 1 + ". " + (citation || t("noCitation")), passagePages(passage)]
+          .filter(Boolean).join(" · "), String(i)
+      )));
+      select.selectedIndex = pdf.index;
+      select.disabled = sources.length === 1;
+    }
+    byId("pdf-viewer").hidden = false;
+    if (changed) selectPdfSource(initialIndex);
+    else if (pdf.request?.signal.aborted) loadPdfPage(pdf.number);
+    else renderPdfControls();
+  }
+
+  function selectPdfSource(index) {
+    const pdf = state.pdf;
+    if (!pdf?.sources[index]) return;
+    pdf.index = index;
+    pdf.count = null;
+    byId("pdf-source").selectedIndex = index;
+    loadPdfPage(pdf.sources[index].page);
+  }
+
+  function validHighlight(box) {
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) return false;
+    const [x, y, w, h] = box;
+    return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1;
+  }
+
+  async function fetchPdfPage(path, signal) {
+    // An aborted fetch may still occupy a server render slot. Retry only the latest page.
+    for (let attempt = 0; !signal.aborted; attempt++) {
+      try {
+        return await api(path, { signal, cache: "no-store" });
+      } catch (error) {
+        if (signal.aborted || error.code !== "pdf_viewer_busy" || attempt >= 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  }
+
+  async function loadPdfPage(number) {
+    const pdf = state.pdf;
+    if (!pdf || !Number.isSafeInteger(number) || number < 1 || (pdf.count && number > pdf.count)) return;
+    pdf.request?.abort();
+    const request = new AbortController();
+    pdf.request = request;
+    pdf.number = number;
+    pdf.page = null;
+    const sheet = byId("pdf-sheet");
+    sheet.replaceChildren();
+    byId("pdf-page").value = number;
+    renderPdfControls();
+    const { passage } = pdf.sources[pdf.index];
+    const query = passage.chunk_id ? "?chunk_id=" + encodeURIComponent(passage.chunk_id) : "";
+    const path = apiPaths.runs + "/" + encodeURIComponent(state.selectedRunId)
+      + "/documents/" + encodeURIComponent(passage.document_id) + "/pages/" + number + query;
+    try {
+      const data = await fetchPdfPage(path, request.signal);
+      if (request.signal.aborted) return;
+      if (data.document_id !== passage.document_id || data.page_number !== number
+          || !Number.isSafeInteger(data.page_count) || data.page_count < number
+          || typeof data.image !== "string" || !data.image.startsWith("data:image/png;base64,")) {
+        throw new Error("Invalid PDF page");
+      }
+      const image = new Image();
+      image.src = data.image;
+      await image.decode();
+      if (request.signal.aborted) return;
+      const boxes = data.precise === true && Array.isArray(data.highlights)
+        ? data.highlights.filter(validHighlight) : [];
+      sheet.append(image);
+      for (const [x, y, width, height] of boxes) {
+        const mark = textNode("span", "", "pdf-highlight");
+        mark.style.left = x * 100 + "%";
+        mark.style.top = y * 100 + "%";
+        mark.style.width = width * 100 + "%";
+        mark.style.height = height * 100 + "%";
+        sheet.append(mark);
+      }
+      pdf.count = data.page_count;
+      pdf.page = { source: data.source, quality: data.quality, precise: boxes.length > 0 };
+    } catch (_) {
+      if (request.signal.aborted) return;
+      sheet.replaceChildren();
+    }
+    pdf.request = null;
+    renderPdfControls();
+    positionPdf();
+  }
+
+  function positionPdf() {
+    const viewport = byId("pdf-viewport");
+    const mark = viewport.querySelector(".pdf-highlight");
+    viewport.scrollTop = mark ? mark.offsetTop - viewport.clientHeight / 3 : 0;
+    viewport.scrollLeft = mark ? mark.offsetLeft - viewport.clientWidth / 6 : 0;
+  }
+
+  function renderPdfControls() {
+    const { page, number, count, zoom, request, sources, index } = state.pdf;
+    const field = byId("pdf-page");
+    field.disabled = !count;
+    field.max = count || "";
+    byId("pdf-count").textContent = "/ " + (count || "…");
+    byId("pdf-prev").disabled = !count || number <= 1;
+    byId("pdf-next").disabled = !count || number >= count;
+    byId("pdf-zoom-in").disabled = !page || zoom >= 300;
+    byId("pdf-zoom-out").disabled = !page || zoom <= 50;
+    byId("pdf-fit").disabled = !page;
+    byId("pdf-fit").textContent = zoom + "%";
+    byId("pdf-sheet").style.width = zoom + "%";
+    byId("pdf-viewport").hidden = !page && !request;
+    byId("pdf-viewport").setAttribute("aria-busy", String(Boolean(request)));
+    byId("pdf-retry").hidden = Boolean(request || page);
+    const status = byId("pdf-status");
+    status.classList.toggle("precise", Boolean(page?.precise));
+    if (!page) {
+      status.textContent = t(request ? "pageLoading" : "pageFailed", { number });
+      return;
+    }
+    byId("pdf-sheet").firstElementChild.alt = t("pageAlt", {
+      citation: sources[index].citation || t("noCitation"), number
+    });
+    const source = ["native", "ocr"].includes(page.source) ? page.source : "unavailable";
+    const quality = Number.isFinite(page.quality) ? t("pdfQuality", { value: page.quality.toFixed(2) }) : "";
+    status.textContent = [t("pdf_" + source), quality, t(page.precise ? "pagePrecise" : "pageImprecise")]
+      .filter(Boolean).join(" · ");
+  }
+
+  function renderVerification(result, sources) {
     const section = document.createElement("section");
     section.className = "evidence-result";
     const audit = result.audit || {};
     const passages = Array.isArray(result.evidence) ? result.evidence : [];
     const heading = [result.citation_key || t("noCitation"), t("verification_" + result.status)];
-    if (result.evidence_pages?.length) heading.push(t("pages") + " " + result.evidence_pages.join(", "));
+    if (result.evidence_pages?.length) heading.push(t(result.evidence_pages.length === 1 ? "page" : "pages") + " " + result.evidence_pages.join(", "));
     section.append(textNode("h3", heading.join(" · ")));
+    const grade = audit.evidence_grade || passages.find((item) => item.evidence_grade)?.evidence_grade;
+    const graded = ["A", "B", "C", "D", "E"].includes(grade);
+    const badge = textNode("span", graded
+      ? t("evidenceGrade", { grade }) + " · " + t("grade_" + grade) : t("noGrade"), "evidence-grade");
+    if (graded) badge.dataset.grade = grade;
+    section.append(badge);
     if (result.reason && !(hasConflict(result) && audit.conflicts.some((item) => item.reason === result.reason))) {
       section.append(textNode("p", result.reason));
     }
@@ -1945,8 +2134,27 @@
       section.append(textNode("h4", [t("passage"), passagePages(passage)].filter(Boolean).join(" · ")),
         textNode("blockquote", passage.text));
       if (passage.chunk_id) section.append(textNode("small", passage.chunk_id));
+      const page = passage.page_start || passage.provenance?.[0]?.page_number;
+      if (typeof passage.document_id === "string" && passage.document_id && Number.isSafeInteger(page) && page > 0) {
+        const index = sources.push({ citation: result.citation_key, passage, page }) - 1;
+        const button = textNode("button", t("openPdf"), "wb-btn open-pdf");
+        button.type = "button";
+        button.disabled = evidenceBusy();
+        button.setAttribute("aria-controls", "pdf-viewer");
+        button.addEventListener("click", () => {
+          byId("evidence-text-only").checked = false;
+          if (!state.pdf) syncPdf(selectedClaim(), sources, index);
+          else if (state.pdf.index !== index || state.pdf.number !== page || (!state.pdf.page && !state.pdf.request)) {
+            selectPdfSource(index);
+          }
+          positionPdf();
+          byId("pdf-heading").focus({ preventScroll: true });
+          byId("pdf-viewer").scrollIntoView({ block: "nearest" });
+        });
+        section.append(button);
+      }
       const check = checks.find((item) => item.chunk_id === passage.chunk_id);
-      if (check) {
+      if (check && (check.status !== audit.deterministic_status || check.reason !== (audit.deterministic_reason || result.reason))) {
         section.append(textNode("p", [t("deterministic"), t("verification_" + check.status), check.reason]
           .filter(Boolean).join(" · ")));
       }
@@ -2002,7 +2210,9 @@
     byId("evidence-source-text").textContent = claim.original_text || "";
     const container = byId("evidence-results");
     const results = verificationResults(claim);
-    container.replaceChildren(...results.map(renderVerification));
+    const sources = [];
+    container.replaceChildren(...results.map((result) => renderVerification(result, sources)));
+    syncPdf(claim, sources);
     if (claim.decision) {
       const { action, reason } = claim.decision;
       container.append(textNode("p", t(decisionLabels[action]) + ": " + reason, "evidence-history-note"));
@@ -2319,7 +2529,13 @@
     const pdfPath = byId("pdf-import-path").value.trim();
     if (!runId || !citationKey || !pdfPath || form.hidden || !selectedClaim()
         || state.view !== "evidence" || evidenceBusy() || !atEvidenceGate()) return;
-    await submitEvidence(runId, "import-pdf", { citation_key: citationKey, pdf_path: pdfPath }, "pdfImported");
+    state.importingPdf = true;
+    try {
+      await submitEvidence(runId, "import-pdf", { citation_key: citationKey, pdf_path: pdfPath }, "pdfImported");
+    } finally {
+      state.importingPdf = false;
+      renderCandidateDetail();
+    }
   }
 
   async function submitEvidence(runId, endpoint, body, successKey) {
@@ -2391,6 +2607,11 @@
     byId("verification-settings").hidden = !fullText;
     verification.disabled = !fullText || busy;
     if (!fullText) verification.value = "deterministic";
+    const ocr = byId("new-run-ocr");
+    ocr.disabled = !fullText || busy;
+    if (!fullText) ocr.checked = false;
+    byId("ocr-settings").hidden = !ocr.checked;
+    byId("new-run-ocr-language").disabled = !ocr.checked || busy;
     byId("new-run-corpus").required = !discover || (memory && !supplemental);
     byId("corpus-hint").hidden = memory && !supplemental;
     byId("corpus-hint").textContent = t(discover ? "discoveryOnly" : "corpusRequired");
@@ -2568,6 +2789,10 @@
       ...(plan ? { research_plan: plan, plan_approved: true } : { queries })
     };
     if (body.full_text) body.verification_mode = byId("new-run-verification-mode").value;
+    if (body.full_text && byId("new-run-ocr").checked) {
+      body.ocr = true;
+      body.ocr_language = byId("new-run-ocr-language").value;
+    }
     const mode = byId("new-run-research-mode").value;
     if (discover && mode !== "off") {
       const budget = { mode };
@@ -2872,7 +3097,41 @@
     else dialog.removeAttribute("open");
   }
 
+  function bindPdfEvents() {
+    const textOnly = byId("evidence-text-only");
+    textOnly.addEventListener("change", renderCandidateDetail);
+    byId("pdf-close").addEventListener("click", () => {
+      textOnly.checked = true;
+      clearPdf();
+      byId("evidence-claim-title").focus();
+    });
+    byId("pdf-source").addEventListener("change", (event) => selectPdfSource(event.target.selectedIndex));
+    byId("pdf-prev").addEventListener("click", () => loadPdfPage(state.pdf.number - 1));
+    byId("pdf-next").addEventListener("click", () => loadPdfPage(state.pdf.number + 1));
+    byId("pdf-retry").addEventListener("click", () => loadPdfPage(state.pdf.number));
+    const field = byId("pdf-page");
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") field.blur();
+    });
+    field.addEventListener("change", () => {
+      if (!state.pdf) return;
+      if (field.validity.valid && field.value && field.valueAsNumber !== state.pdf.number) {
+        loadPdfPage(field.valueAsNumber);
+      } else {
+        field.value = state.pdf.number;
+      }
+    });
+    for (const [id, delta] of [["pdf-zoom-out", -25], ["pdf-zoom-in", 25], ["pdf-fit", 0]]) {
+      byId(id).addEventListener("click", () => {
+        state.pdf.zoom = delta ? state.pdf.zoom + delta : 100;
+        renderPdfControls();
+        positionPdf();
+      });
+    }
+  }
+
   function bindEvents() {
+    bindPdfEvents();
     const tabs = Array.from(document.querySelectorAll(".view-tabs [role=tab]"));
     tabs.forEach((tab, index) => {
       tab.addEventListener("click", () => selectView(tab));
@@ -2978,12 +3237,26 @@
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => closeDialog(button.dataset.closeDialog));
     });
-    window.addEventListener("pagehide", () => {
+    window.addEventListener("pagehide", (event) => {
       state.stopped = true;
+      state.runGeneration += 1;
+      state.runReloadGeneration += 1;
+      if (event.persisted) state.pdf?.request?.abort();
+      else clearPdf();
       clearTimeout(state.jobTimer);
       clearTimeout(state.runTimer);
       clearTimeout(state.streamRefreshTimer);
-      if (state.eventStream) state.eventStream.close();
+      state.eventStream?.close();
+      state.eventStream = null;
+      state.streamConnected = false;
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted || !state.stopped) return;
+      state.stopped = false;
+      renderStreamState();
+      connectEventStream();
+      loadRuns({ force: true, fallbackToFirst: !state.selectedRunId });
+      recoverActiveJobs();
     });
   }
 

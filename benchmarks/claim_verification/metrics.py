@@ -12,6 +12,10 @@ class Observation:
     predicted: str
     attribution_correct: bool
 
+    @property
+    def mistake(self) -> bool:
+        return self.expected != self.predicted or not self.attribution_correct
+
 
 def _ratio(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
@@ -40,6 +44,7 @@ def score(rows: list[Observation]) -> dict:
     return {
         "counts": {
             "total": len(rows),
+            "mistakes": sum(row.mistake for row in rows),
             "tp": tp, "fp": fp, "fn": fn, "tn": tn,
             "contradictions": contradictions,
             "contradictions_detected": detected,

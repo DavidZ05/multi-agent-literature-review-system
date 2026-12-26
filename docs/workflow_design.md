@@ -23,6 +23,12 @@ the approved outline, including Abstract and References.
 
 ## Workbench Service Boundaries
 
+`cli.py` dispatches to `commands/` and `workbench/server.py` delegates HTTP
+handling to `workbench/routes/`. The `storage/sqlite.py` facade retains the
+`SQLiteWorkflowStore` import while composing migrations, runs, checkpoints,
+discovery, decisions, jobs and evidence repositories. Existing commands
+and databases continue through the same entry points.
+
 `WorkbenchService` is a compatibility facade used by the HTTP server and CLI.
 It delegates run lifecycle and read models, query and corpus decisions,
 evidence review, and audit export to focused application services. Runtime and discovery
@@ -149,7 +155,7 @@ phrase; Semantic Scholar receives the normalized query text directly.
 ```mermaid
 flowchart TD
     A[Approved papers] -->|Without full text| S[Search Agent]
-    A -->|Full text| PDF[Acquire and index PDFs]
+    A -->|Full text| PDF[Extract PDF pages with optional local OCR and index passages]
     PDF --> S
     S -->|Search report| W[Writer]
     W -->|Draft| C[Citation Auditor]
@@ -236,8 +242,12 @@ Full-text verification is an opt-in extension to the durable workflow:
 ```mermaid
 flowchart TD
     A["Approved corpus"] --> B["Acquire PDFs"]
-    B --> C["Parse pages and score quality"]
-    C --> D["Build stable evidence chunks"]
+    B --> C["Extract native text and score each page"]
+    C -->|OCR enabled and needed| OCR["Recognize page with local Tesseract"]
+    OCR -->|Missing engine or language| WAIT["retry_wait"]
+    WAIT -->|Repair and resume| C
+    OCR -->|Accepted text only| D["Index available passages by page with provenance"]
+    C -->|Other pages| D
     D --> E["Writer and expert review loop"]
     E --> F["Polish and citation verification"]
     F --> G["Extract clauses with sentence context"]
@@ -251,7 +261,7 @@ flowchart TD
     V --> C1
     C1 --> I{"Claim evidence gate"}
     I -->|No blockers| L["Evaluation and reflection"]
-    I -->|Blocked| K["Human evidence review"]
+    I -->|Blocked| K["Review grade, passage and cited page"]
     K -->|Import and recheck| H
     K -->|Revision and resume| E
     K -->|Eligible request and resume| Q["Supplemental query and corpus gates"]
@@ -263,13 +273,21 @@ flowchart TD
 `DocumentRecord` stores acquisition method, source URL, run-relative path,
 SHA-256, parser version, page count, extraction quality, and failure code.
 `EvidenceChunk` IDs are derived from the run, document, citation key, document
-checksum, page range, character offsets, and chunking configuration.
+checksum, page range, character offsets, and chunking settings. For new
+chunks the settings fingerprint includes page provenance and text hash.
 Reprocessing unchanged input in one document is stable, while the same PDF in a
 different run receives a distinct identity and cannot collide in SQLite.
 
 Indexing commits each parsed document and its chunks in one transaction.
 If interrupted before the parsed JSON is written, replay checks the local
 PDF against the recorded checksum before rebuilding the index and artifact.
+Optional OCR uses the run's saved language; older requests without it
+remain native-only. Newly indexed passages never span pages. A grade A
+native passage has character offsets, not guaranteed visual coordinates.
+Grade B requires accepted OCR. The [page endpoint](evidence_verification.md#page-preview)
+renders locally and omits highlights if it cannot verify the alignment.
+The [other grades](evidence_verification.md#interpreting-results) describe
+available records, not claim verdicts.
 
 PDF acquisition is limited to HTTPS and validates the PDF signature. It does
 not bypass access controls. Before any content is read, the downloader validates

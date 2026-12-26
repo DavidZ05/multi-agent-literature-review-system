@@ -1,6 +1,6 @@
 # Development Status and Roadmap
 
-This document describes the maintained product as of v0.9.2. The original
+This document describes the maintained product as of [v0.9.3](../site/releases/v0.9.3.md). The original
 course submission is archived under `docs/course-project/`.
 
 ## Implemented
@@ -23,6 +23,9 @@ course submission is archived under `docs/course-project/`.
   CLI.
 - A thin `WorkbenchService` compatibility facade delegating to focused run,
   discovery, evidence, export, diagnostics, and presentation modules.
+- Modular CLI handlers in `commands/`, HTTP handlers in `workbench/routes/`
+  and repositories behind the `storage/sqlite.py` facade. Existing public
+  commands, imports and SQLite databases remain supported.
 - Plugin registries for literature providers and replaceable generative agents,
   with protected citation and final-verification roles.
 - Citation-key validation, Writer feedback loops, post-polish verification, and
@@ -31,7 +34,14 @@ course submission is archived under `docs/course-project/`.
   reranking, optional semantic review and independent adjudication, per-assessment
   checkpoints, checked quotes and cross-study conflict review.
 - Workbench claim coverage, bounded evidence revisions and supplemental
-  search requests, plus an [offline benchmark](../benchmarks/claim_verification/README.md).
+  search requests, plus an expanded [offline benchmark](../benchmarks/claim_verification/README.md)
+  with `--split dev|holdout|all` for synthetic claim and attribution checks.
+- Optional local Tesseract OCR for scanned or low-quality pages, with
+  language, engine version, confidence and source provenance. Rejected
+  OCR is not indexed.
+- A bilingual [evidence workspace](../site/evidence-workspace.md) with
+  source grades, side-by-side PDF pages, passage navigation and highlights
+  only when the text can be located precisely.
 - Append-only Agent execution journals with per-attempt manifests, versioned
   Writer drafts, expert reports, and SQLite stage events that survive failure or
   interruption.
@@ -43,8 +53,9 @@ course submission is archived under `docs/course-project/`.
   interrupting another backend's live durable Jobs.
 - Replayable Job requests with bounded automatic restart recovery and a durable
   SQLite event feed consumed through Server-Sent Events.
-- macOS/Linux packaging and CI across Python 3.11 and 3.12, plus real Chromium
-  Workbench tests for completion, refresh recovery, selection, and localization.
+- Branch push and pull request CI on Ubuntu (Python 3.11 and 3.12) and
+  macOS (3.12), with Chromium tests for the Workbench and docs. Weekly
+  (Monday 04:17 UTC) and manual runs include macOS 3.11 for the full matrix.
 - Public GitHub Pages documentation with strict builds, an English core guide,
   a Chinese quick start, and an explicit static-site security boundary.
 
@@ -59,16 +70,15 @@ course submission is archived under `docs/course-project/`.
 
 ## Next Priorities
 
-1. Continue the compatibility-preserving modularization with
-   `storage/sqlite.py`, followed by `workbench/server.py` and `cli.py`. Keep thin
-   facades at existing import paths and do not change public commands, artifacts,
-   database behavior, or plugin contracts.
-2. Add optional OCR for scanned or low-quality PDFs, recording the OCR engine,
-   version, and derived-text provenance in document artifacts.
-3. Improve evidence review with side-by-side PDF page viewing and passage-level
-   navigation in the Workbench.
-4. Add Windows-compatible activity locking after preserving the current
-   interruption and concurrency semantics in platform-neutral tests.
+The [v0.9.3 benchmark](../site/claim-verification.md#v093-results) meets
+the 95% precision target on these synthetic examples, but misses the
+85% recall, 90% F1 and 95% attribution targets. Prioritize independent
+evaluation of paraphrases and contradiction detection. Do not use the
+frozen holdout to develop rules or change labels to match predictions.
+
+Cover activity locking, interruption and concurrent access in platform-neutral
+tests before adding Windows support. Preserve the current per-run locks
+and exclusive Workbench ownership of a database.
 
 ## Compatibility Rules
 

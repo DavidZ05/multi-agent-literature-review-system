@@ -3,6 +3,22 @@ const { test, expect } = require("@playwright/test");
 const path = "/api/runs/run_heat";
 const quote = "Cooling <img src=x onerror=alert(1)> reached 2°C.";
 const fingerprints = ["a", "b", "c", "d"].map((char) => char.repeat(64));
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+function passage(document_id, page, chunk_id, grade = "A") {
+  return {
+    document_id, chunk_id, text: "Observed cooling", page_start: page, page_end: page,
+    evidence_grade: grade,
+    provenance: [{ page_number: page, source: grade === "A" ? "native" : "ocr", quality: 0.91, ocr: grade === "B" }]
+  };
+}
+
+function verified(index, ...evidence) {
+  return {
+    ...result(index, "supported", false), evidence, evidence_pages: evidence.map((row) => row.page_start),
+    audit: { evidence_grade: evidence[0].evidence_grade }
+  };
+}
 
 function result(index, status, blocking = true) {
   return {
@@ -29,7 +45,7 @@ async function setup(page, claims, language = "en") {
     claims, claim_count: claims.length
   };
   const progress = { budget: { mode: "manual", max_rounds: 1 }, rounds: [], pending_plan: null };
-  const mock = { posts: [], evidence, progress, run };
+  const mock = { posts: [], pages: [], evidence, progress, run };
   await page.addInitScript((lang) => {
     localStorage.setItem("literature-review-language", lang);
     window.EventSource = class extends EventTarget {
@@ -42,7 +58,18 @@ async function setup(page, claims, language = "en") {
   }, language);
   await page.route("**/api/**", (route) => {
     const request = route.request();
-    const { pathname } = new URL(request.url());
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname.startsWith(path + "/documents/")) {
+      const document_id = decodeURIComponent(pathname.split("/").at(-3));
+      const page_number = Number(pathname.split("/").at(-1));
+      const chunk_id = searchParams.get("chunk_id");
+      mock.pages.push({ document_id, page_number, chunk_id });
+      const data = {
+        document_id, page_number, image: png, page_count: 10, source: "native", quality: null,
+        precise: true, highlights: [[0.1, 0.2, 0.5, 0.04]]
+      };
+      return mock.pageResponse ? mock.pageResponse(route, data) : route.fulfill({ json: data });
+    }
     if (request.method() === "POST") {
       const body = request.postDataJSON();
       mock.posts.push({ pathname, body });
@@ -54,7 +81,7 @@ async function setup(page, claims, language = "en") {
         }
         claims.find((row) => row.claim_id === body.claim_id).decision = body;
       } else if (pathname === path + "/import-pdf") {
-        claims[0].verifications = [result(0, "not_found")];
+        claims[0].verifications = mock.imported || [result(0, "not_found")];
         claims[0].verifications[0].fingerprint = fingerprints[2];
         claims[0].decision_history = [claims[0].decision];
         claims[0].decision = null;
@@ -305,6 +332,193 @@ test("PDF import supersedes risk acceptance and binds the next decision to the n
   expect(mock.posts[2].body.verification_fingerprints).toEqual([fingerprints[2]]);
 });
 
+test("desktop pairs a claim with its exact PDF passage and preserves navigation on an unchanged poll", async ({ page }) => {
+  await page.setViewportSize({ width: 1320, height: 900 });
+  const mock = await setup(page, [
+    claim("first", [
+      verified(0, passage("doc1", 3, "chunk+one"), passage("doc1", 7, "chunk_two")),
+      verified(1, passage("doc2", 1, "chunk_three", "B"))
+    ]),
+    claim("second", [verified(2, passage("doc3", 9, "chunk_four"))])
+  ]);
+  mock.pageResponse = (route, data) => route.fulfill({ json: {
+    ...data, precise: data.page_number !== 8,
+    ...(data.document_id === "doc2" ? { source: "ocr", quality: 0.91 } : {})
+  } });
+  await openReview(page);
+  const rows = page.locator("#evidence-body tr");
+  await rows.first().click();
+  const viewer = page.locator("#pdf-viewer");
+  const mark = viewer.locator(".pdf-highlight");
+  const sheet = page.locator("#pdf-sheet");
+  const field = page.locator("#pdf-page");
+  await expect(mark).toHaveCount(1);
+  expect(mock.pages).toEqual([{ document_id: "doc1", page_number: 3, chunk_id: "chunk+one" }]);
+  const detail = await page.locator("#evidence-detail").boundingBox();
+  expect((await viewer.boundingBox()).x).toBeGreaterThanOrEqual(detail.x + detail.width);
+  await expect(page.locator(".evidence-grade")).toHaveText(["Grade A · Native text", "Grade B · Accepted OCR"]);
+  await page.locator(".open-pdf").nth(1).click();
+  await expect(field).toHaveValue("7");
+  await expect(mark).toBeVisible();
+  expect(mock.pages.at(-1)).toEqual({ document_id: "doc1", page_number: 7, chunk_id: "chunk_two" });
+  await page.locator("#pdf-zoom-in").click();
+  await expect(page.locator("#pdf-fit")).toHaveText("125%");
+  const frame = await sheet.boundingBox();
+  const rect = await mark.boundingBox();
+  expect((rect.x - frame.x) / frame.width).toBeCloseTo(0.1);
+  expect((rect.y - frame.y) / frame.height).toBeCloseTo(0.2);
+  expect(rect.width / frame.width).toBeCloseTo(0.5);
+  expect(rect.height / frame.height).toBeCloseTo(0.04);
+  await page.locator("#pdf-next").click();
+  await expect(viewer).toContainText("No precise highlight");
+  await expect(mark).toHaveCount(0);
+  await refresh(page);
+  await expect(field).toHaveValue("8");
+  await expect(page.locator("#pdf-fit")).toHaveText("125%");
+  await page.locator("#pdf-source").selectOption("2");
+  await expect(viewer).toContainText("OCR · Quality: 0.91");
+  await expect(page.locator("#pdf-prev")).toBeDisabled();
+  await field.fill("10");
+  await field.press("Enter");
+  await expect(page.locator("#pdf-next")).toBeDisabled();
+  await rows.last().click();
+  await expect(viewer.locator("img")).toHaveAttribute("alt", "Study2, page 9");
+  await page.locator("#pdf-close").click();
+  const count = mock.pages.length;
+  await rows.first().click();
+  await expect(viewer).toBeHidden();
+  await expect(page.locator("#evidence-text-only")).toBeChecked();
+  await page.locator(".open-pdf").nth(1).click();
+  await expect(mark).toBeVisible();
+  expect(mock.pages.slice(count)).toEqual([{ document_id: "doc1", page_number: 7, chunk_id: "chunk_two" }]);
+  for (const view of ["literature", "plan", "progress", "results"]) {
+    await page.locator("#tab-" + view).click();
+    await expect(page.locator("#view-" + view)).toBeVisible();
+    await expect(page.locator("#candidate-detail")).toBeVisible({ visible: view === "literature" });
+    await expect(sheet.locator("img")).toHaveCount(0);
+  }
+});
+
+test("busy renders retry twice at most and never retry a superseded page", async ({ page }) => {
+  const mock = await setup(page, [claim("busy", [verified(0, passage("doc1", 1, "chunk_one"))])]);
+  let thirdPageBusy = true;
+  mock.pageResponse = (route, data) => {
+    if (data.page_number === 2 || data.page_number === 4 || (data.page_number === 3 && thirdPageBusy)) {
+      if (data.page_number === 3) thirdPageBusy = false;
+      return route.fulfill({ status: 503, headers: { "Retry-After": "1" },
+        json: { error: { code: "pdf_viewer_busy" } } });
+    }
+    return route.fulfill({ json: data });
+  };
+  await openReview(page);
+  await page.locator("#evidence-body tr").click();
+  const next = page.locator("#pdf-next");
+  const busy = page.waitForResponse((response) => response.status() === 503);
+  await next.click();
+  await busy;
+  await next.click();
+  await expect(page.locator("#pdf-sheet img")).toHaveAttribute("alt", "Study0, page 3");
+  await next.click();
+  await expect(page.locator("#pdf-retry")).toBeVisible();
+  expect(mock.pages.map((item) => item.page_number)).toEqual([1, 2, 3, 3, 4, 4, 4]);
+});
+
+test("persisted pages restore pending PDF navigation and reconnect live evidence", async ({ page }) => {
+  const row = claim("restore", [verified(0, passage("doc1", 1, "chunk_one"))]);
+  const mock = await setup(page, [row]);
+  let release;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  mock.pageResponse = async (route, data) => {
+    if (mock.pages.length === 2) await delayed;
+    await route.fulfill({ json: data });
+  };
+  await openReview(page);
+  await page.locator("#evidence-body tr").click();
+  await page.locator("#pdf-zoom-in").click();
+  await page.locator("#pdf-next").click();
+  await expect.poll(() => mock.pages.length).toBe(2);
+  await page.waitForFunction(() => Boolean(window.notifyEvidence));
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  release();
+  const image = page.locator("#pdf-sheet img");
+  await expect(image).toHaveAttribute("alt", "Study0, page 2");
+  await expect(page.locator("#pdf-fit")).toHaveText("125%");
+  expect(mock.pages.map((item) => item.page_number)).toEqual([1, 2, 2]);
+  row.verifications = [verified(0, passage("doc2", 6, "chunk_two"))];
+  await refresh(page);
+  await expect(image).toHaveAttribute("alt", "Study0, page 6");
+});
+
+test("mobile Chinese PDF view fits, rejects mismatched pages and shows lower grades without invented boxes", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const lower = ["C", "D", "E"].map((grade, i) => ({
+    ...result(i + 1, "not_found"), audit: { evidence_grade: grade }
+  }));
+  const mock = await setup(page, [
+    claim("scan", [verified(0, passage("scan", 4, null, "B"))]), claim("other", lower)
+  ], "zh-CN");
+  mock.pageResponse = (route, data) => route.fulfill({ json: {
+    ...data, document_id: mock.pages.length === 1 ? "wrong" : data.document_id,
+    source: "ocr", quality: 0, highlights: [[-1, 0, 1, 1], [0.8, 0, 0.5, 1], [0, 1, 0, 0]]
+  } });
+  await openReview(page, "证据审查");
+  await page.locator("#evidence-body tr").first().click();
+  const viewer = page.locator("#pdf-viewer");
+  await expect(viewer).toContainText("无法显示此页");
+  await expect(viewer.locator("img")).toHaveCount(0);
+  await page.locator("#pdf-retry").click();
+  await expect(viewer).toContainText("质量：0.00");
+  await expect(viewer).toContainText("未显示高亮");
+  await expect(viewer.locator(".pdf-highlight")).toHaveCount(0);
+  expect(mock.pages.at(-1).chunk_id).toBeNull();
+  await page.locator("#pdf-zoom-in").click();
+  for (const id of ["view-evidence", "evidence-workspace", "pdf-viewer", "evidence-detail"]) {
+    expect(await page.locator("#" + id).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await page.locator("#language-toggle").click();
+  await expect(viewer).toContainText("No precise highlight");
+  await page.locator("#evidence-body tr").last().click();
+  await expect(viewer).toBeHidden();
+  await expect(page.locator(".evidence-grade")).toHaveText([
+    "Grade C · Abstract", "Grade D · Metadata", "Grade E · Unavailable"
+  ]);
+});
+
+test("a late PDF cannot overwrite refreshed evidence and an import invalidates the same page URL", async ({ page }) => {
+  const old = verified(1, passage("old", 2, "before"));
+  const current = verified(1, passage("new", 6, "after"));
+  const missing = result(0, "full_text_unavailable");
+  const row = claim("reload", [old, missing]);
+  const mock = await setup(page, [row]);
+  mock.imported = [current];
+  let release;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  mock.pageResponse = async (route, data) => {
+    if (data.document_id === "old") await delayed;
+    await route.fulfill({ json: { ...data, precise: mock.posts.length === 0 } });
+  };
+  await openReview(page);
+  await page.locator("#evidence-body tr").click();
+  await expect.poll(() => mock.pages.length).toBe(1);
+  row.verifications = [current, missing];
+  await refresh(page);
+  const image = page.locator("#pdf-sheet img");
+  await expect(image).toHaveAttribute("alt", "Study1, page 6");
+  release();
+  await page.locator("#pdf-import-path").fill("/mock/second.pdf");
+  await page.locator("#import-pdf-button").click();
+  await expect(page.locator("#pdf-status")).toContainText("No precise highlight");
+  await expect(image).toHaveAttribute("alt", "Study1, page 6");
+  expect(mock.pages.map((item) => item.document_id)).toEqual(["old", "new", "new"]);
+  mock.failDetail = true;
+  await refresh(page);
+  await expect(image).toHaveCount(0);
+  await expect(page.locator("#pdf-viewer")).toBeHidden();
+});
+
 test("new runs disclose hybrid sharing and default to deterministic only with full text", async ({ page }) => {
   const mock = await setup(page, []);
   await page.goto("/?run=run_heat");
@@ -313,6 +527,8 @@ test("new runs disclose hybrid sharing and default to deterministic only with fu
   await page.locator("#new-run-corpus").fill("seed.json");
   const fullText = page.locator("#new-run-full-text");
   const mode = page.locator("#new-run-verification-mode");
+  const ocr = page.locator("#new-run-ocr");
+  const language = page.locator("#new-run-ocr-language");
   async function submit() {
     const done = page.waitForResponse((response) => response.request().method() === "POST"
       && response.url().endsWith("/api/runs"));
@@ -322,15 +538,31 @@ test("new runs disclose hybrid sharing and default to deterministic only with fu
     return mock.posts.at(-1).body;
   }
   await expect(mode).toBeHidden();
+  await expect(ocr).toBeHidden();
   await fullText.check();
+  await expect(ocr).not.toBeChecked();
+  await expect(language).toBeHidden();
   await expect(mode).toHaveValue("deterministic");
   await expect(page.locator("#verification-disclosure")).toContainText("configured model provider");
-  expect(await submit()).toMatchObject({ full_text: true, verification_mode: "deterministic" });
+  const initial = await submit();
+  expect(initial).toMatchObject({ full_text: true, verification_mode: "deterministic" });
+  expect(initial).not.toHaveProperty("ocr");
+  expect(initial).not.toHaveProperty("ocr_language");
+  await ocr.check();
+  await expect(language).toHaveValue("eng");
+  for (const value of ["eng", "chi_sim", "eng+chi_sim"]) {
+    await language.selectOption(value);
+    expect(await submit()).toMatchObject({ full_text: true, ocr: true, ocr_language: value });
+  }
   await mode.selectOption("hybrid_adjudication");
   expect(await submit()).toMatchObject({ full_text: true, verification_mode: "hybrid_adjudication" });
   await fullText.uncheck();
   await expect(mode).toBeDisabled();
-  expect(await submit()).not.toHaveProperty("verification_mode");
+  await expect(ocr).toBeDisabled();
+  await expect(language).toBeDisabled();
+  const disabled = await submit();
+  for (const key of ["verification_mode", "ocr", "ocr_language"]) expect(disabled).not.toHaveProperty(key);
   await fullText.check();
+  await expect(ocr).not.toBeChecked();
   await expect(mode).toHaveValue("deterministic");
 });

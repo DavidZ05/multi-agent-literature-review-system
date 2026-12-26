@@ -98,9 +98,26 @@ locally. With [credentials](configuration.md#claim-verification), selecting
 `hybrid` or `hybrid_adjudication` sends claims and passages to the configured
 model service. Neither mode can waive a local failure.
 
-At `awaiting_evidence_review`, open **Claim evidence review**, select a claim
-and compare its wording with the cited pages. [Resolve blockers](claim-verification.md)
+## Inspect a PDF page
+
+In the [v0.9.3 evidence workspace](evidence-workspace.md), open **Claim
+evidence review**, select a claim and choose **View in PDF** on a passage.
+pypdfium2 and Pillow render the page locally. Highlights require a separate
+precise match; check the page manually when there is no overlay.
+
+The grade describes the source, not the verdict: **A** native page text
+with offsets, **B** accepted OCR, **C** abstract on record, **D** metadata
+only, **E** no document. At `awaiting_evidence_review`, [resolve blockers](claim-verification.md)
 and select **Resume**. Saving a decision alone does not continue the run.
+
+For scans, select **Use OCR for scanned pages** and **OCR language** or add
+`--ocr --ocr-language eng` to the full-text start above. `--ocr` requires
+`--full-text`; omit both OCR options to keep it off. Choose `eng` (default),
+`chi_sim` or `eng+chi_sim`. The optional Tesseract binary must be on `PATH`
+with the matching [traineddata files](configuration.md#local-ocr).
+If indexing enters `retry_wait` because the engine or language data is
+missing, restore it and run `literature-review resume RUN_ID`. Resuming an
+older run without OCR settings does not enable OCR.
 
 ## Next steps
 

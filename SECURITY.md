@@ -12,10 +12,22 @@ Security fixes are accepted for the latest public version.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.9.2   | Yes       |
-| <= 0.9.1 | No       |
+| 0.9.3   | Yes       |
+| <= 0.9.2 | No       |
 
 ## Full-text evidence and model access
+
+OCR is off by default. Enabling it allows local execution of Tesseract found
+on PATH. Use a trusted binary and language data. The page renderer runs locally;
+the viewer accepts run and document identifiers, never arbitrary paths. It
+checks the active PDF checksum and returns a PNG rather than embedding PDF
+scripts. Only exact text alignment produces an overlay.
+
+OCR caches contain extracted text. They live under the run's documents
+directory and are excluded from audit ZIPs, as are temporary import files.
+The index, extracted passages and provenance remain in exports even with
+`--no-pdfs`. Hybrid verification can transmit OCR-derived text just like
+native text. Review the relevant rights before processing or sharing documents.
 
 Deterministic verification does not send PDF passages to a model. Both hybrid
 modes disclose individual claims, citation keys and selected passages to the

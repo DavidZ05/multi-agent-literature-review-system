@@ -1,15 +1,24 @@
 # Roadmap
 
-[v0.9.2](releases/v0.9.2.md) adds optional semantic review, independent
-adjudication and conflict checks to [claim verification](claim-verification.md).
-Evidence requests share the [supplemental discovery](supplemental-discovery.md)
-budget introduced in [v0.9.1](releases/v0.9.1.md).
+[v0.9.3](releases/v0.9.3.md) adds an [evidence workspace](evidence-workspace.md)
+for side-by-side PDF review, optional local OCR and page provenance.
+Source grades complement [claim verification](claim-verification.md);
+they do not change the approval rules. The expanded
+[offline benchmark](claim-verification.md#offline-benchmark) separates
+development and holdout cases.
+
+The SQLite facade, CLI commands and Workbench routes now delegate to
+focused modules. Existing databases and commands remain supported.
 
 ## Next priorities
 
-1. **OCR provenance** for scanned or low-quality PDFs.
-2. **Side-by-side evidence review** with PDF page and passage navigation.
-3. **Platform-neutral activity locking** with Windows coverage.
+Improve recognition of paraphrases and explicit contradictions while
+preserving citation scope. The [holdout results](claim-verification.md#v093-results)
+show that many supported claims still need manual review.
+
+Test activity locking and interruption recovery across platforms before
+adding Windows support. A second Workbench must not take over a live
+database, and concurrent operations on the same run must remain protected.
 
 ## Compatibility commitments
 

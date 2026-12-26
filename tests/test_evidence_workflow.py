@@ -1,9 +1,11 @@
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from src.literature_review.documents import (
     AcquisitionResult,
@@ -14,6 +16,7 @@ from src.literature_review.documents import (
     ParsedDocument,
     ParsedPage,
 )
+from src.literature_review.exporting import export_audit_bundle
 from src.literature_review.models import ResearchRun, WorkflowStage, utc_now_iso
 from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStore
 from src.literature_review.verification import (
@@ -262,6 +265,74 @@ class EvidenceWorkflowTests(unittest.TestCase):
                 )
                 self.assertIsNotNone(checkpoint)
                 self.assertIn(parsed_path, checkpoint.output_artifact_hashes)
+
+    def test_reindex_preserves_changed_passages_across_interruptions_and_export(self) -> None:
+        engine = self.engine()
+        run = engine.start("Agent memory", self.corpus)
+        context = StageContext(
+            replace(run, current_stage=WorkflowStage.INDEXING_EVIDENCE),
+            self.artifacts, self.store, self.corpus, engine.runtime_config, lambda: False,
+        )
+        handler = EvidenceIndexingHandler(FixtureParser())
+        history = self.artifacts.path_for(run.run_id, "evidence/history/documents")
+        original = self.store.list_evidence_chunks(run.run_id)
+        handler(context)
+        self.assertFalse(list(history.rglob("*.json")))
+
+        def reindex(version):
+            class OCRParser(FixtureParser):
+                def parse(self, document, path):
+                    parsed = super().parse(document, path)
+                    page, = parsed.pages
+                    ocr = {"engine": "tesseract", "version": version, "language": "eng",
+                           "accepted": True, "confidence": 0.95}
+                    return replace(parsed, pages=(replace(page, source="ocr", ocr=ocr),))
+
+            EvidenceIndexingHandler(OCRParser())(context)
+
+        commit = self.store.replace_document_with_chunks
+        with patch.object(self.store, "replace_document_with_chunks", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                reindex("5.3")
+        self.assertEqual(self.store.list_evidence_chunks(run.run_id), original)
+        first, = history.rglob("*.json")
+        intact = first.read_bytes()
+        first.write_bytes(b"damaged")
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            reindex("5.3")
+        self.assertEqual(first.read_bytes(), b"damaged")
+        self.assertEqual(self.store.list_evidence_chunks(run.run_id), original)
+        first.write_bytes(intact)
+        first_stat = first.stat()
+        reindex("5.3")
+        self.assertEqual(first.stat().st_ino, first_stat.st_ino)
+        previous = self.store.list_evidence_chunks(run.run_id)
+
+        def interrupt_after_commit(document, chunks):
+            commit(document, chunks)
+            raise KeyboardInterrupt
+
+        with patch.object(self.store, "replace_document_with_chunks", interrupt_after_commit):
+            with self.assertRaises(KeyboardInterrupt):
+                reindex("5.4")
+        reindex("5.4")
+        current = self.store.list_evidence_chunks(run.run_id)
+        snapshots = list(history.rglob("*.json"))
+        self.assertEqual(len(snapshots), 2)
+        output = self.corpus.with_suffix(".zip")
+        export_audit_bundle(self.store, self.artifacts, run.run_id, output, include_pdfs=False)
+        with ZipFile(output) as archive:
+            manifest = json.loads(archive.read("audit/manifest.json"))
+            expected = {c.chunk_id: c.to_dict() for c in original + previous + current}
+            self.assertEqual({c["chunk_id"]: c for c in manifest["evidence_chunks"]}, expected)
+            self.assertEqual(len(manifest["document_history"]), 2)
+            for path in snapshots:
+                relative = path.relative_to(history).as_posix()
+                data = archive.read(f"artifacts/evidence/history/documents/{relative}")
+                self.assertEqual(hashlib.sha256(data).hexdigest(), path.stem)
+        first.write_bytes(b"damaged")
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            export_audit_bundle(self.store, self.artifacts, run.run_id, output)
 
     def test_evidence_feedback_reaches_writer_and_forces_new_draft(self) -> None:
         engine = self.engine()

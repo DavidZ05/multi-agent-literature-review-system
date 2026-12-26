@@ -7,9 +7,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 import re
 
-from src.literature_review.quantities import directions, numbers, quantitative_bindings, supports_anchors
+from src.literature_review.quantities import (
+    _NUMBER, directions, numbers, quantitative_bindings, supports_anchors,
+)
 from .claims import _split_atomic_clauses
+from .measures import compare_measure
 from .models import VerificationStatus as Status
+from .normalization import _NONASSERTION, concealed, contains_statement, equivalent, linked, statement, units
 from .retrieval import RetrievalHit, _terms
 
 
@@ -24,7 +28,8 @@ _NEGATIVE = re.compile(
     r"\b(?:not(?! only)|no|never|without|fail(?:s|ed)? to|cannot|neither)\b|n['\u2019]t\b", re.I,
 )
 _BROAD = re.compile(r"\b(?:all|every|always|universally|unconditionally|both)\b", re.I)
-_LIMITED = re.compile(r"\b(?:only|some|subset|limited to|restricted to|may|might|could)\b", re.I)
+_LIMITED = re.compile(r"\b(?:only|some|subset|limited to|restricted to|may|might|could|"
+                      r"possibly|potentially|rarely|sometimes|unlikely|if|when|unless|under)\b", re.I)
 _SENTENCE = re.compile(r"(?<=[.!?;])(?<!\bet al\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bFig\.)(?<!\bvs\.)\s+", re.I)
 _CAUSAL = re.compile(
     r"\b(?:caus(?:e[sd]?|ing|al(?:ly)?)|(?:leads?|led|leading) to|result(?:s|ed|ing)? (?:in|from)|"
@@ -176,39 +181,10 @@ def _local_anchors(claim: str, sentence: str) -> bool:
 
 _MEASURE = re.compile(
     r"(?<![\w.])(?:(at least|fewer than|less than|at most|more than|greater than)\s+)?"
-    r"([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+))(%|ms|s|kb|mb|gb)?(?!\w)"
+    r"([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+))(%|ms|s|days|kb|mb|gb|kib)?(?!\w)"
 )
 _BOUNDS = {"at least": ">=", "fewer than": "<", "less than": "<", "at most": "<=",
            "more than": ">", "greater than": ">"}
-
-
-def _half_guard(claim: str, sentence: str) -> Assessment | None:
-    """Compare a verbal half to counts only when population and outcome align."""
-    expected = re.fullmatch(
-        r"half (?:of )?(?:the )?([\w -]+?) (?:were|are|was|is) (\w+)", claim.strip(" .").casefold()
-    )
-    if not expected:
-        return None
-    group, outcome = map(re.escape, expected.groups())
-    text = " ".join(sentence.strip(" .").casefold().split())
-    population = rf"(?:the )?(?P<total>\d{{1,18}}) {group}"
-    count = r"(?P<count>\d{1,18})"
-    predicate = rf"(?:were|are|was|is) {outcome}"
-    if re.fullmatch(rf"(?:half (?:of )?|50% (?:of )?)(?:the )?{group} {predicate}", text):
-        return None
-    # Bind the numerator to the outcome, not simply to the second number.
-    for pattern in (
-        rf"{count} (?:out )?of {population} {predicate}",
-        rf"of {population}, {count} {predicate}",
-        rf"of {population}, (?:[a-z]+ ){{1,6}}{outcome} {count}",
-        rf"(?:[a-z]+ ){{1,6}}{outcome} {count} (?:out )?of {population}",
-    ):
-        match = re.fullmatch(pattern, text)
-        if match and int(match["total"]) > 0:
-            if 2 * int(match["count"]) == int(match["total"]):
-                return None
-            return Assessment(Status.CONTRADICTED, "The reported fraction differs from half.", 0.9)
-    return Assessment(Status.PARTIALLY_SUPPORTED, "The claimed fraction is not established.", 0.8)
 
 
 def _numeric_conflict(claim: str, sentence: str) -> bool:
@@ -272,17 +248,26 @@ def opposite(a: str, b: str) -> bool:
 
 def assess_passage(claim: str, passage: str, coverage: float,
                    supported: float, partial: float) -> Assessment:
-    sentences = _SENTENCE.split(passage.strip())
+    passage = passage.strip()
+    sentences = _SENTENCE.split(passage)
     if len(sentences) == 1:
         return _assess_sentence(claim, passage, coverage, supported, partial)
     terms = set(_terms(claim))
     checks = []
-    for sentence in sentences:
+    resolved_sentences = []
+    boundaries = iter(_SENTENCE.finditer(passage))
+    for index, sentence in enumerate(sentences):
         local = len(terms.intersection(_terms(sentence))) / max(1, len(terms))
         checks.append(_assess_sentence(claim, sentence, min(coverage, local), supported, partial))
+        if index and not re.search(r"\n\s*\n", next(boundaries)[0]):
+            resolved = linked(sentences[index - 1], sentence)
+            if resolved:
+                resolved_sentences.append(resolved)
+                if equivalent(claim, resolved):
+                    checks.append(_assess_sentence(claim, resolved, coverage, supported, partial))
     passed = [check for check in checks if check.status == Status.SUPPORTED]
-    if passed and (any(check.status == Status.CONTRADICTED for check in checks)
-                   or (numbers(claim) and not supports_anchors(claim, passage))):
+    if passed and (any(check.status in {Status.CONTRADICTED, Status.UNCERTAIN} for check in checks)
+                   or (numbers(claim) and _competing_quantity(claim, sentences + resolved_sentences))):
         return Assessment(Status.UNCERTAIN, "Sentences give competing evidence.", 0.5)
     if passed:
         return max(passed, key=lambda check: check.confidence)
@@ -293,6 +278,17 @@ def assess_passage(claim: str, passage: str, coverage: float,
     return checks[0]
 
 
+def _competing_quantity(claim: str, sentences: list[str]) -> bool:
+    # Compare whole normalized templates, including conditions, not a union of values.
+    def template(text: str) -> str:
+        return _NUMBER.sub("#", statement(text))
+
+    target = template(claim)
+    return any(numbers(s) and not equivalent(claim, s) and (
+        template(s) == target or _numeric_conflict(claim, s)
+    ) for s in sentences)
+
+
 def _assess_sentence(claim: str, passage: str, coverage: float,
                      supported: float, partial: float) -> Assessment:
     if coverage < partial:
@@ -301,20 +297,50 @@ def _assess_sentence(claim: str, passage: str, coverage: float,
     if local is None:
         return Assessment(Status.UNCERTAIN, "The scope of negation is ambiguous.", 0.5)
     passage = local
+    if coverage >= supported and claim.lstrip().casefold().startswith("no ") and concealed(claim, passage):
+        return Assessment(Status.SUPPORTED, "Universal concealment establishes non-visibility.", 0.85)
     if _CAUSAL.search(claim) and not _CAUSAL.search(passage):
         return Assessment(Status.PARTIALLY_SUPPORTED, "The causal relationship is not established.", 0.8)
     if opposite(claim, passage):
+        if (bool(_NEGATIVE.search(claim)) != bool(_NEGATIVE.search(passage))
+                and len(_content(statement(_NEGATIVE.sub(" ", claim))) - _content(statement(passage))) > 1
+                and not equivalent(_NEGATIVE.sub(" ", claim), _NEGATIVE.sub(" ", passage))):
+            return Assessment(Status.PARTIALLY_SUPPORTED, "Negation may concern another predicate.", 0.7)
         return Assessment(Status.CONTRADICTED, "Possible opposite polarity or direction.", 0.85)
-    if numbers(claim) and _numeric_conflict(claim, passage):
+    expected, observed = statement(claim), statement(passage)
+    if expected != observed and re.search(r"\b(?:or|either)\b(?! \d+ per \d+)", observed):
+        return Assessment(Status.PARTIALLY_SUPPORTED, "The source presents alternatives.", 0.8)
+    comparison = compare_measure(expected, observed)
+    if (comparison is not None and not _NEGATIVE.search(claim + " " + passage)
+            and not _NONASSERTION.search(observed)):
+        if comparison:
+            return Assessment(Status.SUPPORTED, "The aligned measurements agree exactly.", 0.9)
+        return Assessment(Status.CONTRADICTED, "The aligned measurements disagree.", 0.9)
+    if numbers(claim) and (_numeric_conflict(claim, passage)
+                           or _numeric_conflict(units(claim), units(passage))):
         return Assessment(Status.CONTRADICTED, "Conflicting quantities for the same statement.", 0.9)
-    fraction = _half_guard(claim, passage)
-    if fraction:
-        return fraction
+    if expected != observed and _NONASSERTION.search(observed) and not _NONASSERTION.search(expected):
+        return Assessment(Status.PARTIALLY_SUPPORTED, "The observation or its exact scope is not established.", 0.8)
+    # A conversion is accepted only with full retrieval coverage. A partial hit
+    # cannot use arithmetic to fill in a missing actor, metric or condition.
+    conversion = numbers(claim) != numbers(passage) and bool(numbers(claim))
+    if (coverage >= supported and (not conversion or coverage == 1)
+            and equivalent(claim, passage)):
+        return Assessment(Status.SUPPORTED, "The normalized statement and its anchors match.", 0.9)
     relation = _relation_guard(claim, passage)
     if relation:
         return relation
     if coverage < supported:
         return Assessment(Status.PARTIALLY_SUPPORTED, "Only some material terms are covered.", 0.7)
+    if (not numbers(claim) and not directions(claim) and not _events(claim)
+            and not contains_statement(claim, passage)):
+        relation = _relation_guard(statement(claim), statement(passage))
+        if relation:
+            return relation
+        return Assessment(Status.PARTIALLY_SUPPORTED, "The ordered statement is not established.", 0.75)
+    if directions(claim) and not numbers(claim) and not _events(claim):
+        if not contains_statement(claim, re.sub(r"\boverall\b", "", passage, flags=re.I)):
+            return Assessment(Status.PARTIALLY_SUPPORTED, "The trend is not tied to the claimed subject.", 0.8)
     if not _local_anchors(claim, passage):
         return Assessment(Status.PARTIALLY_SUPPORTED,
                           "The numbers, units, direction and metric are not jointly established.", 0.85)
@@ -334,14 +360,17 @@ def assess_passages(claim: str, hits: tuple[RetrievalHit, ...],
              for hit, check in zip(hits, checks, strict=True)]
     passed = [check for check in checks if check.status == Status.SUPPORTED]
     if passed:
+        quantitative = bool(numbers(claim))
         for hit, check in zip(hits, checks, strict=True):
             if check.status == Status.SUPPORTED:
                 continue
+            text = hit.chunk.text.strip()
             # Replacing a value or direction can itself lower coverage. The
             # support threshold must not discard an explicit counterexample.
-            if (check.status in (Status.CONTRADICTED, Status.UNCERTAIN) or
-                    (hit.claim_coverage >= supported and numbers(claim) and numbers(hit.chunk.text)
-                     and not supports_anchors(claim, hit.chunk.text))):
+            if (check.status in (Status.CONTRADICTED, Status.UNCERTAIN)
+                    or (quantitative and _competing_quantity(claim, _SENTENCE.split(text)))
+                    or (quantitative and hit.claim_coverage >= supported and numbers(text)
+                        and not supports_anchors(claim, text) and not equivalent(claim, text))):
                 return Assessment(Status.UNCERTAIN, "Passages give competing evidence; inspect the conditions.", 0.5), audit
         return max(passed, key=lambda check: check.confidence), audit
     for status in (Status.CONTRADICTED, Status.UNCERTAIN, Status.PARTIALLY_SUPPORTED):

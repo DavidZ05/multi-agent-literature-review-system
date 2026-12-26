@@ -180,7 +180,7 @@ searches, not during ordinary calls. Unknown API usage or
 
 ## Full-Text Evidence Verification
 
-Check each claim against its own cited PDFs in [v0.9.2](site/releases/v0.9.2.md):
+Check each claim against its own cited PDFs in [v0.9.3](site/releases/v0.9.3.md):
 
 ```bash
 literature-review start \
@@ -194,6 +194,10 @@ claims and selected passages to a model; `hybrid_adjudication` can request an
 independent second assessment. Neither can clear a local block. Explicit mode
 overrides `CLAIM_VERIFICATION_MODE`. PDF downloads may still use the network.
 
+For scans, add `--ocr` to a `--full-text` start. Choose `--ocr-language eng`
+(default), `chi_sim` or `eng+chi_sim`. OCR requires the optional Tesseract binary
+on `PATH` and matching traineddata. Older runs do not opt in on resume.
+
 ```bash
 literature-review documents RUN_ID
 literature-review evidence RUN_ID
@@ -201,10 +205,12 @@ literature-review import-pdf RUN_ID CITATION_KEY /path/to/paper.pdf
 literature-review export RUN_ID --output RUN_ID-audit.zip
 ```
 
-In **Claim evidence review**, inspect passages and conflicts, record a decision,
-then resume. See [decision rules](docs/evidence_verification.md) for revision,
-search, risk and conflict handling. Run the [offline benchmark](benchmarks/claim_verification/README.md)
-from the repository root with `python3 -B -m benchmarks.claim_verification`.
+In the [evidence workspace](site/evidence-workspace.md), choose **View in PDF**
+to compare a passage with its page, rendered locally by pypdfium2 and Pillow.
+Grades describe sources, not verdicts: A native text with offsets, B accepted
+OCR, C abstract on record, D metadata, E no document. Highlights require a
+separate precise match. Review [blockers](docs/evidence_verification.md),
+record decisions, then resume.
 
 ## Safety Model
 
@@ -250,29 +256,16 @@ examples.
 
 ## Project Structure
 
-```text
-data/                         verified seed corpus
-docs/                         maintained guides and course archive
-site/                         GitHub Pages documentation source
-outputs/                      default one-shot artifacts
-prompts/                      archived course role specifications
-src/literature_review/        canonical package
-  profiles/ and planning/     review contracts and local planning
-  documents/                  PDF acquisition and parsing
-  discovery/                  search, normalization, screening, approval
-  observability/              run timing and per-agent usage
-  plugins/                    provider and agent registries
-  storage/                    artifacts and SQLite persistence
-  verification/               claims, retrieval, evidence decisions
-  workbench/                  local HTTP UI and application services
-  workflow/                   persistent state machine and handlers
-tests/                        unit, integration, and browser tests
-```
+The package lives in `src/literature_review/`. CLI handlers in `commands/`
+and HTTP handlers in `workbench/routes/` share the workflow engine and
+`storage/sqlite.py` facade. See [Workflow Design](docs/workflow_design.md).
+Seed papers live in `data/`, one-shot results in `outputs/` and tests in `tests/`.
 
 ## Troubleshooting
 
 - `configuration_error`: validate `.env` with `literature-review doctor`.
-- `retry_wait`: inspect events and resume after the provider becomes available.
+- `retry_wait`: inspect events. Restore the provider or missing local OCR
+  engine and language data, then resume.
 - No initial candidates: adjust queries or retry one provider at a time.
 - Supplemental search stopped: check `stop_reason` in `research-progress RUN_ID`.
 - Workbench does not open: run `literature-review ui --no-browser` and open the
@@ -301,10 +294,14 @@ mkdocs build --strict
 npm run test:docs:browser
 ```
 
-CI runs on branch pushes and pull requests, not on tag pushes. To check a
-tag separately, use `gh workflow run ci.yml --ref TAG`. CI tests the package
-on macOS and Linux with Python 3.11 and 3.12, and the Workbench and docs
-in Chromium with Node.js 24. Live provider checks are opt-in:
+Run the [offline benchmark](benchmarks/claim_verification/README.md) with
+`python3 -B -m benchmarks.claim_verification --split dev`. Reserve `holdout`
+and `all` (default) for evaluation after locking the rules.
+
+Branch pushes and pull requests test Ubuntu on Python 3.11 and 3.12, macOS
+on 3.12, and Chromium with Node.js 24. Monday 04:17 UTC and manual runs
+add macOS 3.11 for the full matrix. Tags do not trigger CI; use
+`gh workflow run ci.yml --ref TAG`. Live provider checks are opt-in:
 
 ```bash
 RUN_LIVE_PROVIDER_TESTS=1 python3 -m unittest tests.test_live_providers -v

@@ -19,10 +19,14 @@
   Workbench JSON, supplemental recovery and topic scope.
 - [Claim verification](../site/claim-verification.md): Workbench walkthrough
   and [v0.9.2 release notes](../site/releases/v0.9.2.md).
+- [Evidence workspace](../site/evidence-workspace.md): source grades, local
+  PDF pages, optional Tesseract OCR and [v0.9.3 release notes](../site/releases/v0.9.3.md).
 - [`evidence_verification.md`](evidence_verification.md): retrieval, hybrid
-  verification, evidence decisions, PDF replacement and audit export.
+  verification, page API, provenance, evidence decisions, PDF replacement
+  and audit export.
 - [Offline benchmark](../benchmarks/claim_verification/README.md): synthetic
-  claim and attribution checks, metrics and baseline comparison.
+  claim and attribution checks, development and holdout splits, metrics
+  and baseline comparison.
 - [`workflow_design.md`](workflow_design.md): current workflow semantics,
   failure policy, evidence gate, and audit contract.
 - [`plugin_development.md`](plugin_development.md): provider and agent plugin

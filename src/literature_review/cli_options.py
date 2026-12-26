@@ -97,6 +97,14 @@ def _parser() -> argparse.ArgumentParser:
         help="download or import PDFs and run claim-level evidence verification",
     )
     start.add_argument(
+        "--ocr", action="store_true", help="enable OCR for full-text PDFs (requires --full-text)"
+    )
+    start.add_argument(
+        "--ocr-language",
+        choices=("eng", "chi_sim", "eng+chi_sim"),
+        help="OCR language (requires --ocr; default: eng)",
+    )
+    start.add_argument(
         "--verification-mode",
         choices=("deterministic", "hybrid", "hybrid_adjudication"),
         help="override full-text claim verification (hybrid modes require --full-text)",

@@ -34,8 +34,42 @@ class EvidenceIndexer:
         document = parsed.document
         if document.sha256 is None:
             raise ValueError("parsed document has no checksum")
-        units = self._units(parsed.pages)
+        # Never splice across pages: a rejected scan must not bridge two
+        # sentences, and each passage must have a single locatable source.
+        return tuple(
+            chunk for page in parsed.pages
+            if page.source in {"native", "ocr"} and page.quality != 0 and page.text.strip()
+            for chunk in self._page_chunks(parsed, page)
+        )
+
+    def _page_chunks(self, parsed: ParsedDocument, page: ParsedPage) -> tuple[EvidenceChunk, ...]:
+        document = parsed.document
+        if page.source == "ocr" and (not page.ocr or page.ocr.get("accepted") is not True):
+            return ()
+        grade = "B" if page.source == "ocr" else "A"
+        provenance = {
+            "page_number": page.page_number, "source": page.source, "quality": page.quality,
+            "ocr": {k: v for k, v in (page.ocr or {}).items()
+                    if k in {"engine", "version", "language", "confidence", "accepted", "warning"}},
+        }
+        settings = hashlib.sha256(json.dumps(
+            [self.config.fingerprint, provenance, hashlib.sha256(page.text.encode()).hexdigest()],
+            sort_keys=True, allow_nan=False,
+        ).encode()).hexdigest()
         chunks: list[EvidenceChunk] = []
+        units = self._units((page,))
+        # Windows may overlap within a paragraph, never across a section break.
+        boundary = 0
+        for i in range(1, len(units)):
+            gap = page.text[units[i - 1][3] - page.char_start:units[i][2] - page.char_start]
+            if gap.count("\n") >= 2:
+                chunks.extend(self._windows(document, units[boundary:i], settings, grade, provenance))
+                boundary = i
+        chunks.extend(self._windows(document, units[boundary:], settings, grade, provenance))
+        return tuple(chunks)
+
+    def _windows(self, document, units, settings, grade, provenance):
+        chunks = []
         start = 0
         while start < len(units):
             end = min(len(units), start + self.config.target_words)
@@ -56,7 +90,9 @@ class EvidenceIndexer:
                         text=text,
                         char_start=window[0][2],
                         char_end=window[-1][3],
-                        settings_fingerprint=self.config.fingerprint,
+                        settings_fingerprint=settings,
+                        evidence_grade=grade,
+                        provenance=(provenance,),
                     )
                 )
             if end == len(units):
@@ -74,6 +110,13 @@ class EvidenceIndexer:
                 stripped = line.strip()
                 if _looks_like_heading(stripped):
                     current_section = stripped[:160]
+                    # Don't discard arbitrary title-case lines: PDF line breaks
+                    # can split a subject, a qualifier or even a negation.
+                    if re.fullmatch(r"(?:\d+(?:\.\d+)*\.?\s+)?(?:Abstract|Introduction|Methods?|"
+                                    r"Results|Discussion|Limitations|Evaluation|Conclusions?)",
+                                    stripped, re.I):
+                        local_cursor += len(line) + 1
+                        continue
                 for match in re.finditer(r"\S+", line):
                     start = page.char_start + local_cursor + match.start()
                     end = page.char_start + local_cursor + match.end()

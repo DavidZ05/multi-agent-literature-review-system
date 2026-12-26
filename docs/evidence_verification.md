@@ -48,8 +48,20 @@ The downloader accepts HTTPS PDFs, validates public DNS and every redirect,
 applies a size limit, and requires a PDF signature. arXiv abstract URLs are
 converted to official PDF URLs. The project does not bypass access controls.
 
-`pdfplumber` extracts page-aware text and stable evidence chunks. Claim
-retrieval is hard-scoped to the claim's own citation key. A passage from another
+`pdfplumber` extracts native page text first. With [local OCR](configuration.md#local-ocr-and-page-rendering)
+enabled, sparse, missing or corrupt text triggers a local render and
+Tesseract recognition of that page. Rejected OCR is not indexed. A short
+but legible native passage survives a failed recognition attempt. Corrupt
+native text is excluded from both the index and readable-page coverage.
+OCR requires a character-weighted confidence of at least 0.80 and rejects
+a page if a token containing digits falls below 0.80, even when the average
+is high. The score is a heuristic, not a calibrated probability.
+
+New chunks stay within a page and respect explicit blank-line boundaries.
+Common standalone section headings are kept as metadata rather than joined
+to the first sentence. Document quality is still checked after extraction.
+
+Claim retrieval is hard-scoped to the claim's own citation key. A passage from another
 paper cannot satisfy the result. BM25 shortlists up to 10 matching chunks
 from the current document, then local reranking retains up to five.
 `EVIDENCE_TOP_K` selects the first 3 by default (range 1–5) for assessment.
@@ -134,6 +146,11 @@ outcome used for scoring.
 
 On `POST /api/runs`, add `"full_text": true` and optionally a string
 `"verification_mode": "deterministic"` to the [start payload](discovery.md#workbench-json).
+For OCR, also send `"ocr": true` and optionally `"ocr_language": "eng"`.
+The boolean requires full text, and the language requires OCR. Allowed
+languages are `eng` (default), `chi_sim` and `eng+chi_sim`. Omit both OCR
+fields when disabled.
+
 Read `evidence.claims` from `GET /api/runs/<id>`. Each row contains
 `claim_id`, `text`, `original_text`, `clause_index` and other claim fields
 alongside `verifications`, `blocking`, `verification_fingerprints`,
@@ -156,6 +173,37 @@ For a single eligible blocker, send the current values to
 Send the whole fingerprint list for multiple blockers. Use the usual local
 token and origin checks. Send `{}` separately to `POST /api/runs/<id>/resume`.
 
+### Page preview
+
+Use the current passage's document and chunk IDs, not a local path:
+
+```http
+GET /api/runs/{run_id}/documents/{document_id}/pages/{number}?chunk_id={chunk_id}
+```
+
+Page numbers start at 1. Omit the query string to inspect a page without
+highlighting. A supplied chunk must belong to that run and document.
+The [evidence workspace](../site/evidence-workspace.md) uses pypdfium2 and
+Pillow to render the current, checksum-checked PDF locally. The endpoint
+returns JSON, never a PDF or a file path:
+
+| Field | Meaning |
+| --- | --- |
+| `document_id`, `page_number`, `page_count` | Document identity, requested page and total pages |
+| `image` | PNG data URL beginning with `data:image/png;base64,` |
+| `source` | Page text source: `native`, `ocr` or `unavailable` |
+| `quality` | Extraction quality or OCR confidence as a float from 0 to 1, or `null` when unknown |
+| `highlights` | Array of `[x, y, width, height]` boxes normalized to 0–1 from the top left of the image |
+| `precise` | Boolean indicating whether the passage has matched boxes on this page |
+
+Text offsets are not pixel coordinates. Highlighting checks the passage,
+offsets and word order separately against native layout or accepted OCR
+boxes. If alignment is uncertain, the page can still be displayed with
+`"highlights": []` and `"precise": false`. Do not infer a region from the
+page number or grade. When both local render slots are occupied, the server
+returns HTTP 503 (`pdf_viewer_busy`) with `Retry-After: 1`. The Workbench
+retries only the current page request, at most twice.
+
 ## Retry and Resume
 
 `SEMANTIC_VERIFICATION_MAX_RETRIES` defaults to 2 (0–5 retries after the
@@ -167,6 +215,11 @@ be billed again. Resume pins the original verification settings and prompt
 hashes. Restore them before continuing or start a new run to change them.
 Legacy runs without the settings stay deterministic.
 
+If OCR is needed during indexing but Tesseract or the requested language
+data is missing, the run enters `retry_wait`. Restore the executable and
+language files and resume the same run. PDF imports reuse the saved OCR
+language too. Runs without that setting never opt in implicitly.
+
 ## Audit Export
 
 ```bash
@@ -177,17 +230,42 @@ The deterministic ZIP includes run artifacts, events, discovery attempts,
 candidate and corpus decisions, documents, chunks, claims, verification
 results, human decisions, and file checksums. Source PDFs are included by
 default. Use `--no-pdfs` to omit PDF files. The archive still includes extracted
-text in evidence chunks and manifests.
+text, including accepted OCR, in evidence chunks and manifests. The working
+OCR cache and staging directory are excluded. Export reconciles interrupted
+PDF imports before collecting files. Reindexing that changes chunk IDs saves
+the previous passages under `evidence/history/documents/<document_id>/`
+so older verifications can still be traced in the audit bundle.
 
 ## Interpreting Results
 
-The `deterministic-v3` verifier checks term coverage, polarity and quantitative
+New `EvidenceChunk` records contain `evidence_grade` and `provenance`, a
+tuple of page dictionaries serialized as a JSON array. Each entry records
+`page_number`, `source`, `quality` and an `ocr` object with recognition details
+when applicable (engine, version, language, confidence, acceptance and warning).
+Page and character offsets remain on the chunk.
+
+`ClaimVerification.audit["evidence_grade"]` describes provenance, **not the
+verdict**. A is native page text with offsets; B is accepted OCR. The
+weakest selected grade is reported, so a mixed A/B selection is B. With no
+retrieval hit, the grade can still describe the indexed chunks of that
+parsed document. Without usable chunks, C means an abstract is on record,
+D means metadata only, and E means there is no document record. None of
+these grades replaces a full-text check. In particular, a grade A result
+can be `not_found` or `contradicted`.
+
+The `deterministic-v4` verifier checks term coverage, polarity and quantitative
 agreement across selected passages for each citation. A passage reporting 12%
 cannot establish a claim of 92%. Reporting 92% for recall does not establish
 92% accuracy. A number alone never overrides a mismatch in the surrounding
 statement. A `missing_citation` needs a valid source or a change to the draft.
 `uncertain` blocks automatic completion, including when a model fails to
 establish support. A malformed assessment never counts as support.
+
+The local rules recognize selected English paraphrases, changes of voice,
+fractions and exact unit conversions. They may connect two adjacent sentences
+within one passage when the second has an explicit link to the first.
+They do not establish general semantic equivalence. In particular, enabling
+Chinese OCR extracts text but does not make English claim rules multilingual.
 
 In `evidence/claim_verification.json` the per-citation `audit` separates
 `deterministic_status`, `semantic_status` and `adjudication_status`. Inspect
@@ -205,19 +283,23 @@ counts affected claims separately. Full coverage does not clear a conflict.
 The check is deliberately conservative. It recognizes some equivalent
 spellings (such as `92 percent` and `92%`) but may block faithful paraphrases
 or equivalent unit conversions. Check the study conditions and cited pages
-before revising. Scanned PDFs may be marked `low_quality`; use a searchable
-copy for page extraction.
+before revising. Scanned PDFs may remain `low_quality` even with OCR; try
+a better searchable copy.
 
 ## Offline Benchmark
 
 Run from the repository root:
 
 ```bash
-python3 -B -m benchmarks.claim_verification
-python3 -B -m benchmarks.claim_verification --baseline previous-report.json
+python3 -B -m benchmarks.claim_verification --split dev
+python3 -B -m benchmarks.claim_verification --split dev --baseline previous-dev.json
+python3 -B -m benchmarks.claim_verification --split holdout
+python3 -B -m benchmarks.claim_verification --split all
 ```
 
-Use a prior report from the same dataset for comparison. The synthetic
+Use only `dev` during rule development. Reserve `holdout` and `all` (default)
+for evaluation after locking the rules. Compare reports from the same
+split, dataset hash and format. The synthetic
 [benchmark](../benchmarks/claim_verification/README.md) isolates deterministic
-verification and citation attribution, not claim extraction, PDF parsing,
+verification and citation attribution, not claim extraction, OCR, PDF parsing,
 cross-study consistency, model calls or real-world review accuracy.

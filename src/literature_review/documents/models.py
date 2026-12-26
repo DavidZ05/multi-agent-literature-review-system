@@ -12,6 +12,7 @@ from uuid import uuid4
 from src.literature_review.models import utc_now_iso
 
 
+MIN_OCR_CONFIDENCE = 0.80
 _RUN_ID = re.compile(r"run_[0-9a-f]{32}")
 _DOCUMENT_ID = re.compile(r"doc_[0-9a-f]{32}")
 _CHUNK_ID = re.compile(r"chunk_[0-9a-f]{32}")
@@ -54,6 +55,7 @@ class DocumentRecord:
     page_count: int = 0
     parsed_at: str | None = None
     error_code: str | None = None
+    has_abstract: bool = False
 
     def __post_init__(self) -> None:
         if not _DOCUMENT_ID.fullmatch(self.document_id):
@@ -64,6 +66,8 @@ class DocumentRecord:
             raise ValueError("citation_key and source_url must be nonblank")
         if not isinstance(self.status, DocumentStatus):
             raise TypeError("status must be a DocumentStatus")
+        if not isinstance(self.has_abstract, bool):
+            raise TypeError("has_abstract must be a boolean")
         if self.access_method not in {"downloaded", "imported", "none"}:
             raise ValueError("invalid document access_method")
         _validate_utc_timestamp(self.retrieved_at, "retrieved_at")
@@ -165,6 +169,8 @@ class EvidenceChunk:
     token_count: int
     char_start: int
     char_end: int
+    evidence_grade: str = "A"
+    provenance: tuple[dict[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         if not _CHUNK_ID.fullmatch(self.chunk_id):
@@ -190,6 +196,27 @@ class EvidenceChunk:
             raise ValueError("token_count must be positive")
         if self.char_start < 0 or self.char_end <= self.char_start:
             raise ValueError("character offsets must be nonnegative and ordered")
+        if self.evidence_grade not in ("A", "B"):
+            raise ValueError("only native and accepted OCR text may be indexed")
+        if self.provenance:
+            if len(self.provenance) != self.page_end - self.page_start + 1 or any(
+                not isinstance(p, dict) or p.get("page_number") != number
+                for number, p in enumerate(self.provenance, self.page_start)
+            ):
+                raise ValueError("evidence provenance does not match page range")
+            expected = "ocr" if self.evidence_grade == "B" else "native"
+            if any(p.get("source") != expected for p in self.provenance):
+                raise ValueError("inconsistent page source for evidence grade")
+            if self.evidence_grade == "B":
+                for page in self.provenance:
+                    ocr = page.get("ocr")
+                    if (not isinstance(ocr, dict) or ocr.get("accepted") is not True
+                            or type(ocr.get("confidence")) not in (float, int)
+                            or not MIN_OCR_CONFIDENCE <= ocr["confidence"] <= 1):
+                        raise ValueError("OCR evidence requires accepted page confidence")
+        elif self.evidence_grade == "B":
+            raise ValueError("OCR evidence requires page provenance")
+        object.__setattr__(self, "provenance", tuple(self.provenance))
 
     @classmethod
     def create(
@@ -206,6 +233,8 @@ class EvidenceChunk:
         char_start: int,
         char_end: int,
         settings_fingerprint: str,
+        evidence_grade: str = "A",
+        provenance: tuple[dict[str, Any], ...] = (),
     ) -> EvidenceChunk:
         identity = "\0".join(
             (
@@ -233,10 +262,12 @@ class EvidenceChunk:
             token_count=len(re.findall(r"\S+", text)),
             char_start=char_start,
             char_end=char_end,
+            evidence_grade=evidence_grade,
+            provenance=provenance,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+        return {**self.__dict__, "provenance": list(self.provenance)}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> EvidenceChunk:

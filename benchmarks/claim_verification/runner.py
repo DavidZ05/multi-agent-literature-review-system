@@ -15,6 +15,8 @@ from .metrics import Observation, score
 
 
 CATEGORIES = ("supported", "contradicted", "partially_supported", "numerical_errors", "paraphrases")
+SPLITS = ("dev", "holdout")
+HOLDOUT_SHA256 = "3c953cf3cb71d2f34590cadef3dc8a9a5e159fded5a46b377a77155a0fdb6579"
 DATA = Path(__file__).parent
 FORMAT = "claim-verification-v1"
 RUN_ID = "run_" + "0" * 32
@@ -31,6 +33,8 @@ class Case:
     passages: dict[str, str]
 
     def __post_init__(self) -> None:
+        if self.category not in CATEGORIES:
+            raise ValueError("unknown category")
         if not all(isinstance(v, str) and v.strip() for v in (self.id, self.claim)):
             raise ValueError("blank case id or claim")
         if not isinstance(self.passages, dict) or len(self.passages) != 2:
@@ -47,24 +51,43 @@ class Case:
             raise ValueError("gold status and attribution disagree")
 
 
-def load_cases() -> list[Case]:
+def _read_cases(stem: str) -> list[Case]:
+    path = DATA / f"{stem}.jsonl"
+    contents = path.read_text(encoding="utf-8")
+    if stem == "holdout" and hashlib.sha256(contents.encode()).hexdigest() != HOLDOUT_SHA256:
+        raise ValueError("frozen holdout checksum mismatch")
+    if not contents:
+        raise ValueError(f"{path.name}: no cases")
+    fields = {"category": stem} if stem in CATEGORIES else {}
     cases = []
-    ids = set()
-    for category in CATEGORIES:
-        path = DATA / f"{category}.jsonl"
-        lines = path.read_text(encoding="utf-8").splitlines()
-        if not lines:
-            raise ValueError(f"{path.name}: no cases")
-        for number, line in enumerate(lines, 1):
-            try:
-                case = Case(category=category, **json.loads(line))
-                if case.id in ids:
-                    raise ValueError(f"duplicate case id: {case.id}")
-            except (TypeError, ValueError) as exc:
-                raise ValueError(f"{path.name}:{number}: {exc}") from exc
-            ids.add(case.id)
-            cases.append(case)
+    for number, line in enumerate(contents.splitlines(), 1):
+        try:
+            cases.append(Case(**fields, **json.loads(line)))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{path.name}:{number}: {exc}") from exc
     return cases
+
+
+def _load_splits(split: str) -> dict[str, list[Case]]:
+    if split not in (*SPLITS, "all"):
+        raise ValueError(f"unknown split: {split}")
+    groups = {}
+    ids = set()
+    claims = set()
+    for name in SPLITS if split == "all" else (split,):
+        files = (*CATEGORIES, "dev") if name == "dev" else ("holdout",)
+        groups[name] = [case for stem in files for case in _read_cases(stem)]
+        for case in groups[name]:
+            claim = " ".join(case.claim.casefold().split())
+            if case.id in ids or claim in claims:
+                raise ValueError(f"{name}: duplicate case id or claim")
+            ids.add(case.id)
+            claims.add(claim)
+    return groups
+
+
+def load_cases(split: str = "all") -> list[Case]:
+    return [case for group in _load_splits(split).values() for case in group]
 
 
 def _sources(case: Case) -> tuple[list[DocumentRecord], dict[str, EvidenceChunk]]:
@@ -120,21 +143,34 @@ def _evaluate(verifier: ClaimVerifier, case: Case) -> tuple[Observation, dict]:
     return row, detail
 
 
-def run_benchmark() -> dict:
-    cases = load_cases()
-    payload = json.dumps([asdict(case) for case in cases], sort_keys=True)
-    verifier = ClaimVerifier()
-    rows = []
-    mistakes = []
-    for case in cases:
-        row, detail = _evaluate(verifier, case)
-        rows.append(row)
-        if row.expected != row.predicted or not row.attribution_correct:
-            mistakes.append(detail)
+def _summary(split: str, groups: dict[str, list[Case]], rows: list[Observation]) -> dict:
+    # Include split membership and preserve the order of the two citation probes.
+    payload = json.dumps({name: [asdict(c) for c in cases] for name, cases in groups.items()})
     return {
         "format": FORMAT,
+        "split": split,
         "dataset_sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
-        "verifier": verifier.VERSION,
         **score(rows),
-        "mistakes": mistakes,
     }
+
+
+def run_benchmark(split: str = "all") -> dict:
+    groups = _load_splits(split)
+    rows = []
+    mistakes = []
+    summaries = {}
+    for name, cases in groups.items():
+        verifier = ClaimVerifier()
+        observations = []
+        for case in cases:
+            row, detail = _evaluate(verifier, case)
+            observations.append(row)
+            # Never emit holdout prompts, labels or individual verdicts in reports.
+            if name == "dev" and row.mistake:
+                mistakes.append(detail)
+        summaries[name] = _summary(name, {name: cases}, observations)
+        rows.extend(observations)
+    report = _summary(split, groups, rows) if split == "all" else summaries[split]
+    if split == "all":
+        report["splits"] = summaries
+    return {**report, "verifier": ClaimVerifier.VERSION, "mistakes": mistakes}

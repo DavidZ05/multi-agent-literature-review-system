@@ -24,6 +24,18 @@ Provider smoke tests may contact external services and should only be run when y
 RUN_LIVE_PROVIDER_TESTS=1 python3 -m unittest tests.test_live_providers -v
 ```
 
+Routine pushes and PRs run Ubuntu 3.11/3.12, macOS 3.12 and Chromium.
+Use **Actions → CI → Run workflow** for all combinations including macOS
+3.11. The same full matrix runs Mondays at 04:17 UTC. A hosted runner
+cancellation is not a passing test. Inspect the annotations before retrying.
+
+Use `python3 -B -m benchmarks.claim_verification --split dev` during development.
+Keep the frozen holdout separate from rule tuning. PDF tests use temporary
+documents. Ordinary tests simulate the OCR executable. For a real local
+smoke test, install Tesseract and English trained data, then run
+`python -m unittest tests.ocr_smoke -v`. Weekly and manual CI also run
+this check on Ubuntu 3.12.
+
 ## Pull Request Guidelines
 
 - Keep changes scoped to one behavior or workflow improvement.

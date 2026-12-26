@@ -32,7 +32,7 @@ Resolve the initial corpus review before drafting.
 
 ## Read the evidence
 
-Open **Evidence Review**. Filter by status, select a claim, then compare
+Open **Claim evidence review**. Filter by status, select a claim, then compare
 the clause with its original sentence and each cited passage. For CLI inspection:
 
 ```bash
@@ -51,6 +51,11 @@ literature-review evidence RUN_ID
 3. Inspect possible cross-study conflicts. Two supported claims can report
    different values or opposite directions. Compare populations, metrics,
    methods and conditions before deciding whether the difference matters.
+
+Use **View in PDF** in the [evidence workspace](evidence-workspace.md) to
+compare a passage with its page. Evidence grades describe source provenance,
+not support. Check the page even for grade A: offsets alone do not ensure
+that the viewer can draw a precise highlight.
 
 **Coverage** counts each citation-requiring claim once, using its worst
 verdict. If one of two citations is only partially supportive, the claim
@@ -110,14 +115,36 @@ restore the draft from that run before resuming. When sharing an audit ZIP, reme
 
 ## Offline benchmark
 
-From the repository root, print a JSON report or compare it with a saved report:
+From the repository root, use the development split while changing rules:
 
 ```bash
-python3 -B -m benchmarks.claim_verification
-python3 -B -m benchmarks.claim_verification --baseline previous-report.json
+python3 -B -m benchmarks.claim_verification --split dev
+python3 -B -m benchmarks.claim_verification --split dev --baseline previous-dev.json
 ```
+
+Reserve `--split holdout` and `--split all` (the default) for evaluation
+after the rules are fixed. Compare only reports with the same split,
+dataset hash and format.
 
 The [benchmark](https://github.com/DavidZ05/multi-agent-literature-review-system/blob/main/benchmarks/claim_verification/README.md)
 uses synthetic claims and prebuilt passages. It probes the deterministic
-verifier and citation attribution, not PDF parsing, claim extraction, hybrid
+verifier and citation attribution, not OCR, PDF parsing, claim extraction, hybrid
 models or performance on real reviews.
+
+### v0.9.3 results
+
+These percentages are for the local `deterministic-v4` rules. Precision
+and recall count only a verdict of **supported** as acceptance. Attribution
+requires identifying the correct source and rejecting the distractor.
+
+| Split | Cases | Precision | Recall | F1 | Contradictions detected | Attribution |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development | 84 | 100.0% | 73.5% | 84.7% | 54.5% | 65.5% |
+| Frozen holdout | 36 | 100.0% | 37.5% | 54.5% | 0.0% | 22.2% |
+| Combined | 120 | 100.0% | 62.0% | 76.5% | 39.1% | 52.5% |
+
+The verifier accepted 31 of 50 supported claims and none of the 70
+negative cases. On the holdout it explicitly identified **0 of 13**
+contradictions, although it blocked all 13. A blocked claim can be true,
+false or missing context. Read the original page before resolving it.
+These results do not establish that automated approval is reliable.

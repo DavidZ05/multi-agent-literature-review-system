@@ -23,7 +23,7 @@ def fingerprint(payload) -> str:
 
 
 class ClaimVerifier:
-    VERSION = "deterministic-v3"
+    VERSION = "deterministic-v4"
 
     def __init__(
         self, retriever: CitationScopedRetriever | None = None, *,
@@ -82,6 +82,17 @@ class ClaimVerifier:
             else:
                 rule = Assessment(Status.NOT_FOUND, "No citation-scoped evidence passage matched the claim.", 0.9)
         audit["deterministic_status"] = rule.status.value
+        # Grade describes the available source, not whether the claim is true.
+        # When several passages are selected, expose the weakest source used.
+        if evidence:
+            grade = max(chunk.evidence_grade for chunk in evidence)
+        elif doc and doc.status == DocumentStatus.PARSED and scoped:
+            grade = max(chunk.evidence_grade for chunk in scoped)
+        elif doc:
+            grade = "C" if doc.has_abstract else "D"
+        else:
+            grade = "E"
+        audit["evidence_grade"] = grade
         result = rule
         if self.settings.mode != "deterministic" and evidence:
             result = aggregate(rule, claim, key, evidence, self.semantic, self.settings.mode, audit,

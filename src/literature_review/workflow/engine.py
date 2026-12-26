@@ -200,6 +200,8 @@ class PersistentWorkflowEngine:
                 "topic": run.topic,
                 "request_artifact": record.relative_path,
                 "request_sha256": record.sha256,
+                **({"ocr_language": self.runtime_config["ocr_language"]}
+                   if "ocr_language" in self.runtime_config else {}),
                 **({"verification": self.runtime_config["verification"]}
                    if "verification" in self.runtime_config else {}),
                 **({"research_budget": self.runtime_config["research_budget"],
@@ -234,6 +236,8 @@ class PersistentWorkflowEngine:
         created = next((event.payload for event in self.workflow_store.list_events(run_id)
                         if event.event_type == "run_created"), {})
         budget = created.get("research_budget")
+        if created.get("ocr_language") != self.runtime_config.get("ocr_language"):
+            raise ValueError("resume requires the original OCR settings")
         if "verification" in created or "verification" in self.runtime_config:
             from src.literature_review.verification.factory import pinned_settings
             pinned = pinned_settings(self.workflow_store, self.artifact_store, run_id, created)

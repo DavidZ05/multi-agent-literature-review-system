@@ -31,8 +31,9 @@ artifact for `main`. The documentation site links to canonical maintainer guides
 under `docs/` when full reference material would otherwise be duplicated.
 
 The homepage presents the real local Workbench, workflow, reliability gates,
-installation path, and scope boundary. The website is a read-only documentation
-surface; users run the Workbench locally.
+installation path, and scope boundary. The [evidence workspace guide](../site/evidence-workspace.md)
+shows a captured page comparison, not a live PDF viewer. The website is a
+read-only documentation surface; users run the Workbench locally.
 
 ## Validation
 
@@ -40,7 +41,7 @@ surface; users run the Workbench locally.
   actions, permissions, and public-content path/secret hygiene.
 - `mkdocs build --strict` rejects broken configuration and references.
 - Browser checks cover desktop and 320, 375, 414, and 768 pixel widths.
-- The committed overview image is captured from deterministic test data.
+- The Workbench overview and evidence workspace images use test data.
 
 ## Decision Log
 

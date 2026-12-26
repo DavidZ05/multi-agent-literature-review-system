@@ -63,6 +63,11 @@ class WorkbenchService:
     def list_runs(self) -> list[dict[str, object]]:
         return self._runs.list_runs()
 
+    def document_page(self, run_id: str, document_id: str, page_number: int, *,
+                      chunk_id: str | None = None) -> dict[str, object]:
+        from src.literature_review.workbench.pages import document_page
+        return document_page(self.store, self.artifact_root, run_id, document_id, page_number, chunk_id)
+
     def get_run_detail(self, run_id: str) -> dict[str, object]:
         return self._runs.get_run_detail(
             run_id, include_empty_plan_details=self.include_empty_plan_details

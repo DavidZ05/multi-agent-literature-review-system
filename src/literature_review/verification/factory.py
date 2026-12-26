@@ -27,6 +27,24 @@ def pinned_settings(store, artifacts, run_id, created=None):
     return expected
 
 
+def _legacy_digest(request):
+    # v4 changed local scoring, not the semantic payload. Keep the current
+    # role, prompt hashes, settings, claim and ordered evidence in the key.
+    passages = request["passages"]
+    if request["version"] != "deterministic-v4" or not passages or any(
+        p["evidence_grade"] != "A" or p["provenance"] for p in passages
+    ):
+        return None
+    return fingerprint({
+        **request,
+        "version": "deterministic-v3",
+        "passages": [
+            {k: v for k, v in p.items() if k not in ("evidence_grade", "provenance")}
+            for p in passages
+        ],
+    })
+
+
 class _CheckpointedSemantic:
     def __init__(self, model, store, artifacts, run_id, cancellation_check):
         self.model, self.store, self.artifacts = model, store, artifacts
@@ -41,17 +59,22 @@ class _CheckpointedSemantic:
         if self.cancelled and self.cancelled():
             raise RuntimeError("evidence verification cancelled")
         role = "consistency_reviewer" if adjudicate else "semantic_verifier"
-        digest = fingerprint({
+        request = {
             "version": ClaimVerifier.VERSION, "role": role, "claim": claim.to_dict(),
             "citation": key, "settings": self.model.settings.public_dict(),
             "passages": [chunk.to_dict() for chunk in chunks],
-        })
-        path = f"evidence/checkpoints/{digest}.json"
-        if (digest in self.saved and self.artifacts.exists(self.run_id, path)
-                and self.artifacts.hash_file(self.run_id, path) == self.saved[digest]):
-            with track_agent(role, reused=True):
-                return self.artifacts.read_json(self.run_id, path)
+        }
+        digest = fingerprint(request)
+        # Never fall back past a damaged current checkpoint, or write a v3 key.
+        candidate = digest if digest in self.saved else _legacy_digest(request)
+        if candidate is not None and candidate in self.saved:
+            path = f"evidence/checkpoints/{candidate}.json"
+            if (self.artifacts.exists(self.run_id, path)
+                    and self.artifacts.hash_file(self.run_id, path) == self.saved[candidate]):
+                with track_agent(role, reused=True):
+                    return self.artifacts.read_json(self.run_id, path)
         result = self.model.assess(claim, key, chunks, adjudicate=adjudicate)
+        path = f"evidence/checkpoints/{digest}.json"
         record = self.artifacts.write_json(self.run_id, path, result)
         self.store.append_event(self.run_id, "semantic_assessment_saved",
                                 {"digest": digest, "sha256": record.sha256},

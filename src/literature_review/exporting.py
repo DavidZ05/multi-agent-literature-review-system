@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from src.literature_review.activity import ActivityCoordinator
+from src.literature_review.documents.service import recover_import
 from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStore
 
 
@@ -22,6 +23,7 @@ def export_audit_bundle(
 ) -> dict[str, object]:
     activity = ActivityCoordinator.for_artifact_root(artifact_store.root)
     with activity.resume_execution(run_id):
+        recover_import(store, artifact_store, run_id)
         return _export_audit_bundle(
             store,
             artifact_store,
@@ -47,12 +49,12 @@ def _export_audit_bundle(
             if not path.is_file() or path.is_symlink():
                 continue
             relative = path.relative_to(run_root).as_posix()
-            if relative.startswith("exports/"):
+            if relative.startswith(("exports/", "documents/.ocr-cache/", "documents/.staging/")):
                 continue
             if not include_pdfs and relative.startswith("documents/"):
                 continue
             files.append((f"artifacts/{relative}", path.read_bytes()))
-    document_history, archived_chunks = _load_document_history(run_root)
+    document_history, archived_chunks = _load_document_history(files)
     current_chunks = store.list_evidence_chunks(run_id)
     chunks_by_id = {
         item.chunk_id: item.to_dict()
@@ -118,15 +120,19 @@ def _export_audit_bundle(
 
 
 def _load_document_history(
-    run_root: Path,
+    files: list[tuple[str, bytes]],
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    history_root = run_root / "evidence" / "history" / "documents"
+    prefix = "artifacts/evidence/history/documents/"
     documents: list[dict[str, object]] = []
     chunks: list[dict[str, object]] = []
-    if not history_root.is_dir():
-        return documents, chunks
-    for path in sorted(history_root.glob("*.json")):
-        payload = json.loads(path.read_text(encoding="utf-8"))
+    for name, content in files:
+        if not name.startswith(prefix) or not name.endswith(".json"):
+            continue
+        # Imports use <document_id>.json; reindexes use <document_id>/<sha256>.json.
+        relative = name.removeprefix(prefix)
+        if "/" in relative and Path(relative).stem != hashlib.sha256(content).hexdigest():
+            raise ValueError(f"Archived evidence checksum mismatch: {relative}")
+        payload = json.loads(content)
         if not isinstance(payload, dict):
             continue
         document = payload.get("document")

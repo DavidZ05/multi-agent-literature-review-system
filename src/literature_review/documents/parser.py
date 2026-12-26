@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 
 from src.literature_review.documents.models import DocumentRecord, DocumentStatus
+from src.literature_review.documents.ocr import LANGUAGES, PageOCR, looks_corrupt
+from src.literature_review.documents.render import CancelCheck, check_cancelled
 from src.literature_review.models import utc_now_iso
 
 
@@ -15,6 +17,9 @@ class ParsedPage:
     text: str
     char_start: int
     char_end: int
+    source: str = "native"
+    quality: float | None = None
+    ocr: dict | None = None
 
     def to_dict(self) -> dict[str, object]:
         return dict(self.__dict__)
@@ -39,6 +44,7 @@ class PDFParser:
 
     def __init__(
         self,
+        ocr_language: str | None = None,
         *,
         minimum_quality: float = 0.55,
         minimum_page_characters: int = 80,
@@ -47,12 +53,19 @@ class PDFParser:
             raise ValueError("minimum_quality must be between 0 and 1")
         if minimum_page_characters < 1:
             raise ValueError("minimum_page_characters must be positive")
+        if ocr_language is not None and ocr_language not in LANGUAGES:
+            raise ValueError("ocr_language must be eng, chi_sim or eng+chi_sim")
+        self.ocr_language = ocr_language
         self.minimum_quality = minimum_quality
         self.minimum_page_characters = minimum_page_characters
 
-    def parse(self, document: DocumentRecord, path: Path) -> ParsedDocument:
+    def parse(
+        self, document: DocumentRecord, path: Path, *,
+        cancellation_check: CancelCheck = None, cache_dir: Path | None = None,
+    ) -> ParsedDocument:
         if document.status != DocumentStatus.ACQUIRED:
             raise ValueError("only acquired documents can be parsed")
+        check_cancelled(cancellation_check)
         try:
             import pdfplumber
         except ImportError as exc:
@@ -61,22 +74,58 @@ class PDFParser:
             ) from exc
 
         pages: list[ParsedPage] = []
+        page_warnings: list[str] = []
+        engine = None
         cursor = 0
         with pdfplumber.open(path) as pdf:
             page_count = len(pdf.pages)
             for number, page in enumerate(pdf.pages, start=1):
-                text = _normalize_page_text(page.extract_text() or "")
+                check_cancelled(cancellation_check)
+                try:
+                    text = _normalize_page_text(page.extract_text() or "")
+                except (InterruptedError, MemoryError):
+                    raise
+                except Exception:
+                    if self.ocr_language is None:
+                        raise
+                    text = ""
+                    page_warnings.append(f"page_{number}:native_extraction_failed")
+                check_cancelled(cancellation_check)
+                metadata = None
+                if text and looks_corrupt(text):
+                    page_warnings.append(f"page_{number}:native_text_corrupt")
+                    text = ""
+                source = "native" if text else "unavailable"
+                page_quality = round(min(1.0, len(text) / self.minimum_page_characters), 4)
+                if self.ocr_language is not None and page_quality < 1.0:
+                    if engine is None:
+                        engine = PageOCR(
+                            self.ocr_language, path, document.sha256, self.minimum_page_characters,
+                            cache_dir, cancellation_check,
+                        )
+                    recognized, metadata = engine.read(number)
+                    check_cancelled(cancellation_check)
+                    if metadata["accepted"]:
+                        text = recognized
+                        source = "ocr"
+                        page_quality = metadata["confidence"]
+                    if metadata["warning"]:
+                        page_warnings.append(f"page_{number}:{metadata['warning']}")
                 pages.append(
                     ParsedPage(
                         page_number=number,
                         text=text,
                         char_start=cursor,
                         char_end=cursor + len(text),
+                        source=source,
+                        quality=page_quality,
+                        ocr=metadata,
                     )
                 )
                 cursor += len(text) + 1
 
         quality, warnings = self._quality(pages)
+        warnings.extend(page_warnings)
         status = (
             DocumentStatus.PARSED
             if quality >= self.minimum_quality
@@ -108,7 +157,10 @@ class PDFParser:
             1.0,
             replacement_characters / max(1, total_characters) * 100,
         )
-        quality = round(0.55 * coverage + 0.30 * density + 0.15 * cleanliness, 4)
+        quality = (
+            round(0.55 * coverage + 0.30 * density + 0.15 * cleanliness, 4)
+            if total_characters else 0.0
+        )
         warnings: list[str] = []
         if coverage < 0.75:
             warnings.append("many_pages_have_little_extractable_text")
@@ -121,7 +173,7 @@ class PDFParser:
 
 def _normalize_page_text(text: str) -> str:
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line).strip()
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 def _package_version(name: str) -> str:

@@ -14,6 +14,7 @@ import threading
 from typing import Any, Protocol
 from uuid import uuid4
 
+from src.literature_review import runtime
 from src.literature_review.activity import (
     ActivityCoordinator,
     ActivityReservation,
@@ -129,6 +130,7 @@ class StartRunRequest:
     research_plan: ReviewProfile | None = None
     research_budget: ResearchBudget | None = None
     verification_mode: str | None = None
+    ocr_language: str | None = None
     verification_pin: str | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -142,6 +144,9 @@ class StartRunRequest:
             raise TypeError("discovery_enabled must be a boolean")
         if not isinstance(self.full_text_enabled, bool):
             raise TypeError("full_text_enabled must be a boolean")
+        if self.ocr_language is not None:
+            from src.literature_review.documents.options import validate_ocr
+            validate_ocr(self.ocr_language, self.full_text_enabled)
         if self.full_text_enabled:
             settings = VerificationSettings.from_env(dict(os.environ), self.verification_mode)
             mode = settings.mode
@@ -521,6 +526,8 @@ class WorkflowJobManager:
                 stored_request["plan_approved"] = True
             if request.research_budget is not None:
                 stored_request["research_budget"] = request.research_budget.to_dict()
+            if request.ocr_language is not None:
+                stored_request["ocr_language"] = request.ocr_language
             if request.verification_mode is not None:
                 stored_request["verification_mode"] = request.verification_mode
             if request.verification_pin is not None:
@@ -631,6 +638,8 @@ class WorkflowJobManager:
     def _start(self, request: StartRunRequest, prepared: ResearchRun) -> ResearchRun:
         settings = request.check_verification()
         kwargs: dict[str, object] = {}
+        if request.ocr_language is not None:
+            kwargs["ocr_language"] = request.ocr_language
         if request.verification_mode is not None:
             kwargs["verification_mode"] = request.verification_mode
         if request.research_plan is not None:
@@ -678,6 +687,9 @@ class WorkflowJobManager:
         if mode is not None:
             kwargs["full_text_enabled"] = True
             kwargs["verification_mode"] = mode
+            language = runtime.load_resume_ocr_language(artifact_store, run_id)
+            if language is not None:
+                kwargs["ocr_language"] = language
         if profile is not None:
             kwargs["review_profile"] = profile
         if budget is not None:
@@ -894,11 +906,14 @@ class WorkflowJobManager:
             full_text = request.get("full_text_enabled", False)
             if "verification_mode" in request and not isinstance(request["verification_mode"], str):
                 raise ValueError("stored verification_mode must be a string")
+            if "ocr_language" in request and not isinstance(request["ocr_language"], str):
+                raise ValueError("stored ocr_language must be a string")
             start_request = StartRunRequest(
                 topic=request["topic"],
                 corpus_path=Path(request["corpus_path"]),
                 discovery_enabled=request["discovery_enabled"],
                 full_text_enabled=full_text,
+                ocr_language=request.get("ocr_language"),
                 verification_mode=request.get(
                     "verification_mode", "deterministic" if full_text else None
                 ),
@@ -1050,6 +1065,8 @@ class WorkflowJobManager:
             )
         if request.full_text_enabled:
             arguments.append("--full-text")
+        if request.ocr_language is not None:
+            arguments.extend(("--ocr", f"--ocr-language={request.ocr_language}"))
         if request.verification_mode is not None:
             arguments.append(f"--verification-mode={request.verification_mode}")
         arguments.extend(f"--providers={provider}" for provider in request.providers)

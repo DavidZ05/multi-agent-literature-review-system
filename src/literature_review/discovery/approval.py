@@ -188,6 +188,8 @@ class ApprovalService:
             }
             if item.open_access_pdf_url:
                 record["open_access_pdf_url"] = item.open_access_pdf_url
+            if item.abstract and item.abstract.strip():
+                record["has_abstract"] = True
             records.append(record)
         with TemporaryDirectory() as temporary:
             validation_path = Path(temporary) / "approved_corpus.json"

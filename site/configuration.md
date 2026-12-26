@@ -62,6 +62,27 @@ or scheme requires a key for that role. Never put credentials
 in a start request. See [what the verifier sends](security.md#full-text-verification)
 and [how to review its results](claim-verification.md).
 
+## Local OCR
+
+OCR is a per-run choice, independent of the verification mode. Viewing a
+PDF page needs only the local pypdfium2 and Pillow renderer. For recognition,
+make the optional Tesseract binary available as `tesseract` on the launching
+process's `PATH`. Confirm the engine with `tesseract --version` and the
+installed language data with `tesseract --list-langs`.
+
+| CLI start options | Fields to add to the Workbench start request | Required traineddata |
+| --- | --- | --- |
+| `--full-text` | `"full_text": true` | None |
+| `--full-text --ocr` | `"full_text": true, "ocr": true` | `eng.traineddata` |
+| `--full-text --ocr --ocr-language chi_sim` | `"full_text": true, "ocr": true, "ocr_language": "chi_sim"` | `chi_sim.traineddata` |
+| `--full-text --ocr --ocr-language eng+chi_sim` | `"full_text": true, "ocr": true, "ocr_language": "eng+chi_sim"` | Both |
+
+The default language is `eng` only when OCR is enabled. Omit both OCR
+fields when disabled. A language by itself does not enable OCR. Resume
+and PDF replacement follow the saved choice. To switch languages, start
+a new run. See [page review](evidence-workspace.md) and
+[OCR recovery](reliability.md#local-ocr-recovery).
+
 ## Model pricing
 
 To estimate model costs, set `LITERATURE_REVIEW_PRICING_JSON` before

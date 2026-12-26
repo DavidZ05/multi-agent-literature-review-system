@@ -136,6 +136,35 @@ reverifying an import. Start a new run to change them. Legacy full-text
 runs without this configuration stay deterministic.
 See [evidence review](evidence_verification.md).
 
+## Local OCR and Page Rendering
+
+Page viewing uses pypdfium2 and Pillow locally and does not require OCR.
+To recognize scans, enable full text and opt into OCR at run creation:
+
+```bash
+literature-review start --topic "Memory-Augmented LLM Agents" \
+  --corpus data/papers.json --full-text --ocr --ocr-language eng
+```
+
+`--ocr` is a flag, not a language argument. `--ocr-language` requires
+`--ocr`. Install the optional Tesseract executable on the CLI or Workbench
+process's `PATH`. Check `tesseract --version` and `tesseract --list-langs`.
+Use `eng` (default, `eng.traineddata`), `chi_sim` (`chi_sim.traineddata`) or
+`eng+chi_sim` (both). No model key is needed for recognition.
+
+For `POST /api/runs`, add `"full_text": true, "ocr": true` and optionally
+`"ocr_language": "eng"` to the start object. Omit both OCR fields when off.
+Python callers use `runtime.build_engine(..., full_text_enabled=True, ocr_language="eng")`.
+The language is a `str | None`; `None` disables OCR. Only enabled runs store
+`runtime_config["ocr_language"]` in `inputs/research_request.json`.
+`runtime.load_resume_ocr_language(artifacts, run_id)` returns the saved
+language or `None` for runs without the field, including older runs.
+
+The choice applies to indexing and PDF imports. If indexing needs a missing
+engine or language pack, fix the installation and resume from `retry_wait`.
+Start a new run to change the OCR settings. See the
+[page endpoint and audit fields](evidence_verification.md#workbench-json).
+
 ## Model Pricing and Usage
 
 Set `LITERATURE_REVIEW_PRICING_JSON` in the process environment before

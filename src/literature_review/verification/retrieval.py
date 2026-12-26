@@ -7,13 +7,14 @@ import math
 import re
 
 from src.literature_review.documents import EvidenceChunk
-from src.literature_review.verification.reranking import EmbeddingScorer, rerank_score
+from .normalization import stem, units
+from .reranking import EmbeddingScorer, rerank_score
 
 
 _SHORTLIST_SIZE = 10
 _K1 = 1.2
 _B = 0.75
-_TOKEN = re.compile(r"[a-z0-9]+", re.IGNORECASE)
+_TOKEN = re.compile(r"\d+(?:\.\d+)?(?:%|(?:ms|kib|kb|days)\b)|[a-z0-9]+", re.IGNORECASE)
 _STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has",
     "in", "is", "it", "of", "on", "or", "that", "the", "this", "to", "was",
@@ -120,10 +121,13 @@ class CitationScopedRetriever:
 
 
 def _terms(text: str) -> list[str]:
+    text = re.sub(r"\bevery (?:seven days|7days|week)\b", "weekly", units(text), flags=re.I)
+    text = re.sub(r"\bran for (?=\d+(?:\.\d+)?(?:ms|days)\b)", "lasted ", text, flags=re.I)
+    text = re.sub(r"\b(?:did|does|do|was|were|is|are)n['\u2019]t\b", "not", text, flags=re.I)
     return [
-        token
+        stem(token)
         for token in (match.group(0).lower() for match in _TOKEN.finditer(text))
-        if len(token) > 2 and token not in _STOPWORDS
+        if (len(token) > 2 or token.endswith("%")) and token not in _STOPWORDS
     ]
 
 

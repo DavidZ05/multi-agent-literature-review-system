@@ -16,6 +16,7 @@ class PackagingTests(unittest.TestCase):
         self.assertNotRegex(triggers, r"(?m)^    tags:")
         self.assertIn("  pull_request:", triggers)
         self.assertIn("  workflow_dispatch:", triggers)
+        self.assertIn("  schedule:", triggers)
         for path in (workflows / "ci.yml", workflows / "docs.yml"):
             for line in path.read_text(encoding="utf-8").splitlines():
                 if "uses:" in line:
@@ -28,8 +29,11 @@ class PackagingTests(unittest.TestCase):
 
         self.assertIn("os: [ubuntu-latest, macos-latest]", text)
         self.assertIn("python-version: ['3.11', '3.12']", text)
+        self.assertIn("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", text)
+        self.assertIn("""&& '[]' || '[{"os":"macos-latest","python-version":"3.11"}]'""", text)
         self.assertIn("python -m pip install -e .", text)
         self.assertIn("python -m unittest discover -s tests -v", text)
+        self.assertIn("python -m unittest tests.ocr_smoke -v", text)
         self.assertIn("npm run test:browser", text)
         self.assertIn("npx playwright install --with-deps chromium", text)
         self.assertIn("literature-review --help", text)
@@ -42,7 +46,7 @@ class PackagingTests(unittest.TestCase):
     def test_public_project_files_are_ready_for_distribution(self) -> None:
         required_files = {
             "LICENSE": "MIT License",
-            "CHANGELOG.md": "0.9.2",
+            "CHANGELOG.md": "0.9.3",
             "CONTRIBUTING.md": "Contributing",
             "SECURITY.md": "Security",
         }
@@ -55,8 +59,8 @@ class PackagingTests(unittest.TestCase):
                 self.assertNotIn("TBD", text)
 
         security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
-        self.assertIn("| 0.9.2   | Yes", security)
-        self.assertIn("| <= 0.9.1 | No", security)
+        self.assertIn("| 0.9.3   | Yes", security)
+        self.assertIn("| <= 0.9.2 | No", security)
 
     def test_pyproject_declares_supported_install_and_console_command(self) -> None:
         metadata = tomllib.loads((ROOT / "pyproject.toml").read_text())

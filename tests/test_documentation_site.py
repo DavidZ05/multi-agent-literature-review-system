@@ -25,6 +25,8 @@ class DocumentationSiteTests(unittest.TestCase):
             "releases/v0.9.0.md",
             "releases/v0.9.1.md",
             "releases/v0.9.2.md",
+            "releases/v0.9.3.md",
+            "evidence-workspace.md",
             "claim-verification.md",
             "workflow.md",
             "reliability.md",
@@ -77,7 +79,7 @@ class DocumentationSiteTests(unittest.TestCase):
         self.assertGreater(image.stat().st_size, 50_000)
 
     def test_release_version_is_consistent(self) -> None:
-        expected = "0.9.2"
+        expected = "0.9.3"
         sources = {
             "pyproject.toml": ROOT / "pyproject.toml",
             "package.json": ROOT / "package.json",

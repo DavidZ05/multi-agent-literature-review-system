@@ -209,6 +209,10 @@
             <div class="evidence-toolbar">
               <label for="evidence-filter" data-i18n="status">Status</label>
               <select class="field" id="evidence-filter"></select>
+              <label class="pdf-preference">
+                <input type="checkbox" id="evidence-text-only">
+                <span data-i18n="textOnly">Text only</span>
+              </label>
               <span class="muted" id="evidence-count" role="status"></span>
             </div>
             <div class="table-wrap evidence-table-wrap" tabindex="0">
@@ -222,6 +226,63 @@
                 <tbody id="evidence-body"></tbody>
               </table>
               <div class="table-state" id="evidence-empty" hidden></div>
+            </div>
+            <div id="evidence-workspace" hidden>
+              <div id="evidence-detail" hidden>
+                <button type="button" id="back-to-claims" class="text-button" data-i18n="backToClaims">Back to claims</button>
+                <h2 id="evidence-claim-title" tabindex="-1" data-i18n="claimEvidence">Claim evidence</h2>
+                <div class="detail-meta" id="evidence-claim-meta"></div>
+                <p id="evidence-claim-text"></p>
+                <div id="evidence-source" hidden>
+                  <strong data-i18n="sourceSentence">Source sentence</strong>
+                  <p id="evidence-source-text"></p>
+                </div>
+                <div id="evidence-results"></div>
+                <p id="evidence-notice" role="status" hidden></p>
+                <form id="evidence-decision-form" hidden>
+                  <label for="evidence-decision-reason" data-i18n="decisionReason">Decision reason</label>
+                  <textarea class="field" id="evidence-decision-reason" rows="3" required></textarea>
+                  <div class="decision-actions">
+                    <button class="decision" id="require-revision-button" type="submit" data-i18n="requireRevision">Require revision</button>
+                    <button class="decision approve" id="accept-risk-button" type="button" data-i18n="acceptRisk">Accept unavailable-text risk</button>
+                    <button class="decision approve" id="request-search-button" type="button" data-i18n="requestSearch">Request search</button>
+                    <button class="decision approve" id="acknowledge-conflict-button" type="button" data-i18n="acknowledgeConflict">Acknowledge conflict</button>
+                  </div>
+                </form>
+                <form id="pdf-import-form" hidden>
+                  <label for="pdf-import-citation" data-i18n="citation">Citation</label>
+                  <select class="field" id="pdf-import-citation"></select>
+                  <label for="pdf-import-path" data-i18n="pdfPath">Local PDF path</label>
+                  <input class="field mono" id="pdf-import-path" autocomplete="off" required>
+                  <button class="wb-btn" id="import-pdf-button" type="submit" data-i18n="importPdf">Import and index PDF</button>
+                </form>
+              </div>
+              <section id="pdf-viewer" aria-labelledby="pdf-heading" hidden>
+                <div class="pdf-header">
+                  <h3 id="pdf-heading" tabindex="-1" data-i18n="pdfViewer">Source PDF</h3>
+                  <button class="text-button" type="button" id="pdf-close" data-i18n="textOnly">Text only</button>
+                </div>
+                <label class="visually-hidden" for="pdf-source" data-i18n="pdfSource">Source passage</label>
+                <select class="field" id="pdf-source"></select>
+                <div class="pdf-toolbar">
+                  <div>
+                    <button type="button" class="icon-button" id="pdf-prev" data-i18n-aria="previousPage">&#8249;</button>
+                    <input id="pdf-page" type="number" min="1" inputmode="numeric" data-i18n-aria="pageNumber">
+                    <span id="pdf-count"></span>
+                    <button type="button" class="icon-button" id="pdf-next" data-i18n-aria="nextPage">&#8250;</button>
+                  </div>
+                  <div>
+                    <button type="button" class="icon-button" id="pdf-zoom-out" data-i18n-aria="zoomOut">&#8722;</button>
+                    <button type="button" class="wb-btn" id="pdf-fit" data-i18n-aria="fitWidth">100%</button>
+                    <button type="button" class="icon-button" id="pdf-zoom-in" data-i18n-aria="zoomIn">+</button>
+                  </div>
+                </div>
+                <div id="pdf-status" role="status"></div>
+                <button type="button" class="wb-btn" id="pdf-retry" data-i18n="retryPage" hidden>Retry page</button>
+                <div id="pdf-viewport" tabindex="0" role="region" data-i18n-aria="pdfViewer" hidden>
+                  <div id="pdf-sheet"></div>
+                </div>
+              </section>
             </div>
           </section>
         </section>
@@ -270,35 +331,6 @@
             </div>
           </form>
         </div>
-        <div id="evidence-detail" hidden>
-          <button type="button" id="back-to-claims" class="text-button" data-i18n="backToClaims">Back to claims</button>
-          <h2 id="evidence-claim-title" tabindex="-1" data-i18n="claimEvidence">Claim evidence</h2>
-          <div class="detail-meta" id="evidence-claim-meta"></div>
-          <p id="evidence-claim-text"></p>
-          <div id="evidence-source" hidden>
-            <strong data-i18n="sourceSentence">Source sentence</strong>
-            <p id="evidence-source-text"></p>
-          </div>
-          <div id="evidence-results"></div>
-          <p id="evidence-notice" role="status" hidden></p>
-          <form id="evidence-decision-form" hidden>
-            <label for="evidence-decision-reason" data-i18n="decisionReason">Decision reason</label>
-            <textarea class="field" id="evidence-decision-reason" rows="3" required></textarea>
-            <div class="decision-actions">
-              <button class="decision" id="require-revision-button" type="submit" data-i18n="requireRevision">Require revision</button>
-              <button class="decision approve" id="accept-risk-button" type="button" data-i18n="acceptRisk">Accept unavailable-text risk</button>
-              <button class="decision approve" id="request-search-button" type="button" data-i18n="requestSearch">Request search</button>
-              <button class="decision approve" id="acknowledge-conflict-button" type="button" data-i18n="acknowledgeConflict">Acknowledge conflict</button>
-            </div>
-          </form>
-          <form id="pdf-import-form" hidden>
-            <label for="pdf-import-citation" data-i18n="citation">Citation</label>
-            <select class="field" id="pdf-import-citation"></select>
-            <label for="pdf-import-path" data-i18n="pdfPath">Local PDF path</label>
-            <input class="field mono" id="pdf-import-path" autocomplete="off" required>
-            <button class="wb-btn" id="import-pdf-button" type="submit" data-i18n="importPdf">Import and index PDF</button>
-          </form>
-        </div>
       </aside>
     </div>
   </div>
@@ -329,6 +361,18 @@
         <span data-i18n="enableFullText">Download PDFs and verify claims against full text</span>
       </label>
       <div id="verification-settings" hidden>
+        <label class="check-row" for="new-run-ocr">
+          <input id="new-run-ocr" name="ocr" type="checkbox" disabled>
+          <span data-i18n="enableOcr">Use OCR for scanned pages</span>
+        </label>
+        <div id="ocr-settings" hidden>
+          <label for="new-run-ocr-language" data-i18n="ocrLanguage">OCR language</label>
+          <select class="field" id="new-run-ocr-language" name="ocr_language" disabled>
+            <option value="eng" data-i18n="ocrEnglish">English</option>
+            <option value="chi_sim" data-i18n="ocrChinese">Simplified Chinese</option>
+            <option value="eng+chi_sim" data-i18n="ocrBoth">English + Simplified Chinese</option>
+          </select>
+        </div>
         <label for="new-run-verification-mode" data-i18n="verificationMode">Claim verification mode</label>
         <select class="field" id="new-run-verification-mode" name="verification_mode" aria-describedby="verification-disclosure" disabled>
           <option value="deterministic" data-i18n="verificationMode_deterministic">Deterministic</option>

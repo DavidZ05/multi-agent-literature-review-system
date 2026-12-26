@@ -168,6 +168,10 @@ for the optional cost cap. Unknown fields are rejected.
 }
 ```
 
+To check approved papers against source pages, add the optional
+[full-text and OCR fields](evidence_verification.md#workbench-json) at the
+top level of the start object, not inside `research_budget`.
+
 `GET /api/runs/<id>` includes `research_progress`, the same object printed
 by `research-progress`:
 

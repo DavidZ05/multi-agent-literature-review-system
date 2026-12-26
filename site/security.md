@@ -37,6 +37,22 @@ The evidence panel renders text, not model HTML. It checks quoted text
 against stored passages; that cannot establish that the interpretation
 is correct. Treat explanations, source content and exports as untrusted.
 
+## PDF pages and OCR
+
+The [evidence workspace](evidence-workspace.md) renders individual pages
+locally with pypdfium2 and Pillow. Its page endpoint identifies the current
+document by run and document ID, checks the PDF checksum and accepts an
+optional chunk ID belonging to that document. It returns a PNG inside JSON,
+not a PDF download or a filesystem path. Page images and screenshots can
+still reveal the full contents of a page.
+
+Optional OCR invokes the local `tesseract` executable on `PATH`. Use a
+trusted installation and language data. OCR does not upload pages to a
+recognition service. A hybrid verifier can still receive selected OCR
+text, including after an import. Keep local OCR caches private. Audit
+exports omit the working OCR cache, but `--no-pdfs` does **not** remove
+extracted text or provenance. Review the archive before sharing.
+
 ## Supplemental queries
 
 The local gap check can build queries from the topic, approved keywords and

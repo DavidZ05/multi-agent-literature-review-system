@@ -104,7 +104,33 @@ literature-review evidence RUN_ID
 
 混合模式（`hybrid`）需要全文核验和模型凭据，会把论断、引用键和选中的原文片段发送给模型服务。`hybrid_adjudication` 在判断不一致或模型不确定时另请模型独立复核。两者都不能推翻本地拦截。启动时明确选择的模式优先于 `CLAIM_VERIFICATION_MODE`。恢复时沿用原配置和提示词校验值，旧任务沿用规则核验。
 
-任务停在 `awaiting_evidence_review` 时，在“论断证据审查”中选中论断，对照原句、引文和页码。覆盖率按需要引用的论断计算，每条取最差结果；即使覆盖率为 100%，仍可能有待处理的跨论文分歧。
+### 对照 PDF 原页
+
+在 v0.9.3 的[证据工作区](../evidence-workspace.md)中，打开“论断证据审查”，选中论断，点击片段旁的“在 PDF 中查看”。切换“来源片段”可对照不同引文，也可以翻页、放大或切换到“仅看文本”。pypdfium2 和 Pillow 只在本机渲染页面，查看原页不需要 OCR。
+
+**证据等级说明来源，不代表核验结论。** A 表示有页码和字符偏移量的原生文本，B 表示通过质量检查的 OCR 文本，C 表示有摘要记录但没有可用全文片段，D 表示仅有元数据，E 表示无文档记录。即使是 A 级，系统也要单独核对文字位置才能高亮；无法精确定位时不猜测位置。请对照原页核实数字、单位和表头。
+
+### 可选：识别扫描页
+
+新建任务时先勾选“下载 PDF，并按全文证据核验论断”，再勾选“对扫描页使用 OCR 文字识别”，选择“OCR 识别语言”。例如，中英混排文档可以这样启动：
+
+```bash
+literature-review start --topic "Memory-Augmented LLM Agents" \
+  --corpus data/papers.json --full-text --verification-mode deterministic \
+  --ocr --ocr-language eng+chi_sim
+```
+
+`--ocr` 必须与 `--full-text` 一起使用。未启用时省略两个 OCR 参数。启用后，`--ocr-language` 可选英语 `eng`（默认）、简体中文 `chi_sim` 或两者 `eng+chi_sim`。系统优先提取原生文本，只在文字缺失、过少或损坏时尝试本地识别。
+
+请确保启动工作台或命令行的环境能从 `PATH` 找到可选的 Tesseract 程序。用 `tesseract --version` 和 `tesseract --list-langs` 检查程序及语言包。英文需要 `eng.traineddata`，简体中文需要 `chi_sim.traineddata`，混合模式两者都需要。若建索引时因缺少程序或语言包进入 `retry_wait`，补齐后执行 `literature-review resume RUN_ID`。旧任务不会自动开启 OCR，切换语言需要新建任务。
+
+中文 OCR 负责提取文字，本地论断核验规则仍以英文为主。识别结果不合格时，系统会保留可读的原生短文本，不会把乱码当作证据。
+
+### 处理待审论断
+
+本地规则在 [v0.9.3 合成样本测试](../claim-verification.md#v093-results)中只识别出 50 条有依据的论断中的 31 条。被拦截不等于错误，请对照原文判断是否需要改写、补充文献或修正引用。
+
+任务停在 `awaiting_evidence_review` 时，对照原句、引文和页码。覆盖率按需要引用的论断计算，每条取最差结果；即使覆盖率为 100%，仍可能有待处理的跨论文分歧。
 
 - `require_revision`：要求改写或删除问题论断。每个任务最多两轮人工证据修订。
 - `accept_risk`：仅当该论断的所有阻塞项都是全文不可用时，才可记录风险。也可先导入合法取得的 PDF，再刷新核验结果。
@@ -142,6 +168,7 @@ export LITERATURE_REVIEW_PRICING_JSON='{"example-model":{"input":2.5,"output":10
 
 ## 继续阅读
 
+- [v0.9.3 更新说明](../releases/v0.9.3.md)
 - [v0.9.2 更新说明](../releases/v0.9.2.md)
 - [v0.9.1 更新说明](../releases/v0.9.1.md)
 - [完整工作流](../workflow.md)

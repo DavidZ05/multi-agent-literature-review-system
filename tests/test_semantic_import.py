@@ -1,14 +1,17 @@
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 from src.literature_review.api import APIClientError, OpenAIChatClient
 from src.literature_review.documents.models import DocumentRecord
 from src.literature_review.documents import publication
 from src.literature_review.documents.service import DocumentImportService, recover_import
+from src.literature_review.exporting import export_audit_bundle
 from src.literature_review.models import ResearchRun, RunStatus, WorkflowStage
 from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStore
 from src.literature_review.verification import (
@@ -247,6 +250,21 @@ class SemanticImportTests(unittest.TestCase):
         ):
             self._import(self.verifier)
 
+    def test_export_reconciles_interrupted_import_before_collecting_files(self):
+        original = self._import(self.verifier)
+        before = self._snapshot()
+        self.source.write_bytes(b"%PDF-1.7\nsecond")
+        self._interrupt_publication()
+        output = self.source.with_suffix(".zip")
+        export_audit_bundle(self.store, self.artifacts, self.run_id, output)
+        self.assertEqual(self._snapshot(), before)
+        with ZipFile(output) as archive:
+            manifest = json.loads(archive.read("audit/manifest.json"))
+            index = json.loads(archive.read("artifacts/evidence/index_manifest.json"))
+            self.assertEqual(manifest["documents"], [original.to_dict()])
+            self.assertEqual(index["documents"][0]["document_id"], original.document_id)
+            self.assertEqual(archive.read("artifacts/documents/study.pdf"), b"%PDF-1.7\nreplacement")
+
     def test_recovery_restores_partial_publication_before_next_import(self):
         self._import(self.verifier)
         before = self._snapshot()
@@ -290,6 +308,10 @@ class SemanticImportTests(unittest.TestCase):
         pending = self.artifacts.path_for(self.run_id, publication._PENDING)
         (pending / "documents/study.pdf.bak").write_bytes(b"damaged")
         interrupted = self._snapshot()
+        output = self.source.with_suffix(".zip")
+        with self.assertRaisesRegex(ValueError, "recovery failed"):
+            export_audit_bundle(self.store, self.artifacts, self.run_id, output, include_pdfs=False)
+        self.assertFalse(output.exists())
         with self.assertRaisesRegex(ValueError, "recovery failed"):
             self._import(self.verifier)
         self.assertEqual(self._snapshot(), interrupted)

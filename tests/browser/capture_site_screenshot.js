@@ -32,5 +32,16 @@ const outputPath = path.resolve(
   });
 
   await page.screenshot({ path: outputPath, fullPage: false });
+  await page.setViewportSize({ width: 1560, height: 760 });
+  await page.locator(".run-button").filter({ hasText: "Reflective Memory Trials" }).click();
+  await page.locator("#tab-evidence").click();
+  await page.locator("#evidence-body tr").filter({ hasText: "improved accuracy" }).first().click();
+  await page.locator("#pdf-sheet .pdf-highlight").first().waitFor({ state: "visible" });
+  await page.locator("#evidence-panel").screenshot({
+    path: path.join(path.dirname(outputPath), "evidence-workspace.png"),
+  });
   await browser.close();
-})();
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

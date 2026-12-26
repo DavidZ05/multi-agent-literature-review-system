@@ -280,6 +280,23 @@ class DocumentImportServiceTests(unittest.TestCase):
         self.assertEqual(imported_event.event_type, "document_imported")
         self.assertEqual(imported_event.payload["blocking_claim_count"], 0)
 
+    def test_second_import_preserves_other_document_warnings(self):
+        run_id = self.run.run_id
+        self.store.put_document(DocumentRecord.unavailable(
+            run_id, "other", "https://example.test/other.pdf", "http_404",
+        ))
+        service = DocumentImportService(self.store, self.artifacts)
+        source = Path(self.temporary.name) / "test.pdf"
+        source.write_bytes(b"%PDF-1.7\nplaceholder")
+        for key, text in [("other", "Short."), ("memorypaper", "A longer example sentence. " * 40)]:
+            pdf = SimpleNamespace(open=lambda path: FakePDF([text]))
+            with patch.dict("sys.modules", {"pdfplumber": pdf}):
+                service.import_pdf(run_id, key, source)
+        manifest = self.artifacts.read_json(run_id, "evidence/index_manifest.json")
+        warnings = {doc["citation_key"]: doc["quality_warnings"] for doc in manifest["documents"]}
+        self.assertIn("low_text_density", warnings["other"])
+        self.assertEqual(warnings["memorypaper"], [])
+
     def test_import_reads_at_most_the_configured_pdf_limit(self) -> None:
         source = Path(self.temporary.name) / "large.pdf"
         source.write_bytes(b"%PDF-")

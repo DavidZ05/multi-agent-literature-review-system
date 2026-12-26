@@ -5,7 +5,7 @@ from pathlib import Path
 
 from src.literature_review.documents import EvidenceChunk
 from src.literature_review.models import CandidatePaper, CandidateStatus
-from src.literature_review.runtime import load_resume_verification_mode
+from src.literature_review.runtime import load_resume_verification_mode, load_resume_ocr_language
 from src.literature_review.storage import LocalArtifactStore, SQLiteWorkflowStore
 from src.literature_review.verification import ClaimVerification, feedback
 
@@ -41,6 +41,8 @@ def _verified_passages(
         {**chunk.to_dict(), "text": chunk.text[:1200]} for chunk in passages.values()
     ]
     audit = dict(verification.audit)
+    if passages:
+        audit.setdefault("evidence_grade", max(c.evidence_grade for c in passages.values()))
     for field in ("quotes", "adjudication_quotes"):
         if field not in audit:
             continue
@@ -68,9 +70,11 @@ class EvidencePresenter:
 
     def detail(self, run_id: str) -> dict[str, object]:
         mode = None
+        ocr_language = None
         if self.artifacts is not None:
             try:
                 mode = load_resume_verification_mode(self.artifacts, run_id)
+                ocr_language = load_resume_ocr_language(self.artifacts, run_id)
             except (OSError, TypeError, ValueError):
                 # Damaged request metadata must not hide the evidence history.
                 pass
@@ -141,6 +145,7 @@ class EvidencePresenter:
         return {
             "enabled": bool(mode or documents or claims),
             "verification_mode": mode or "deterministic",
+            "ocr_language": ocr_language,
             "metrics": feedback.evidence_metrics(claims, verifications),
             "document_count": len(documents),
             "parsed_document_count": sum(

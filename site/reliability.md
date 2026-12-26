@@ -51,6 +51,29 @@ to change them. Older runs without verification settings stay deterministic.
     and equivalent unit conversions. Check the study population, experimental
     conditions and interpretation against the original pages.
 
+## Local OCR recovery
+
+The [evidence workspace](evidence-workspace.md) reports where a passage
+came from, independently of its verification verdict. Indexing keeps
+native and accepted OCR passages on their own pages. Rejected recognition
+does not become evidence. An unmarked page can still have valid text offsets:
+visual matching is a separate check.
+
+1. If indexing reaches `retry_wait`, inspect `literature-review events RUN_ID`.
+   When a page needs OCR, an unavailable Tesseract binary or missing
+   language data can stop indexing. Waiting alone will not repair this.
+2. Check `tesseract --version` and `tesseract --list-langs` in the launching
+   environment. Restore the [requested language files](configuration.md#local-ocr)
+   and restart the Workbench if its `PATH` changed.
+3. Run `literature-review resume RUN_ID`. Matching cached page results can
+   be reused after checking the source checksum, page, engine version,
+   language and processing settings. The indexer rechecks acceptance.
+
+Resume and PDF replacement reuse the saved OCR choice. Runs without it
+stay OCR-free. A document can still be `low_quality` after recognition.
+Inspect the original pages or import a better copy. A viewer error alone
+does not require reindexing: retry the page or use **Text only**.
+
 ## Recovery after interruption
 
 The Workbench attempts automatic recovery up to three times per eligible job.

@@ -4,6 +4,35 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.9.3
+
+### Added
+
+- Bilingual evidence workspace with page navigation, zoom, passage switching,
+  exact text overlays when coordinates match, and text-only fallback.
+- Optional local Tesseract OCR for low-text pages, with language selection,
+  confidence checks, per-page provenance and resumable caching.
+- Evidence grades A through E separate the source available from the verdict.
+  Improved paraphrase, voice and quantity checks and expanded the synthetic
+  benchmark with separate development and frozen holdout sets.
+
+### Fixed
+
+- Preserve legible native text when recognition is rejected. Exclude
+  corrupt text and low-confidence OCR digits from automatic support.
+- Keep extraction warnings per document and separate quantities, actors
+  and alternative explanations during claim review.
+- Reconcile interrupted imports before export, retain historical passages
+  across reindexing and reuse matching legacy semantic assessments.
+- Retry busy page renders and restore updates after browser navigation.
+
+### Compatibility
+
+- SQLite repositories, CLI commands and Workbench routes are split behind
+  their existing entry points. Existing runs do not opt into OCR.
+- Routine CI runs cover Ubuntu Python 3.11/3.12 and macOS Python 3.12.
+  Weekly and manual runs include macOS Python 3.11 too. Pages deploys separately.
+
 ## 0.9.2
 
 ### Added

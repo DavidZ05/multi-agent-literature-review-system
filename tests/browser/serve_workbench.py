@@ -24,10 +24,33 @@ from src.literature_review.models import (
     ScreeningRecommendation,
     WorkflowStage,
 )
-from src.literature_review.storage import SQLiteWorkflowStore
+from src.literature_review.storage import SQLiteWorkflowStore, LocalArtifactStore
+from src.literature_review.documents import DocumentAcquirer, EvidenceIndexer, PDFParser
+from src.literature_review.verification import ClaimExtractor, ClaimVerifier
+from tests.pdf_fixture import sample_pdf
 from src.literature_review.providers.arxiv import ArxivProvider
 from src.literature_review.providers.semantic_scholar import SemanticScholarProvider
 from src.literature_review.workbench.server import _DEFAULT_STATIC_ROOT
+
+
+def _seed_evidence(store, root):
+    run = replace(ResearchRun.create("Reflective Memory Trials"),
+                  current_stage=WorkflowStage.AWAITING_EVIDENCE_REVIEW, status=RunStatus.WAITING,
+                  created_at="2026-10-06T09:00:00+00:00", updated_at="2026-10-06T09:00:00+00:00")
+    store.create_run(run)
+    artifacts = LocalArtifactStore(root)
+    pdf = DocumentAcquirer().import_pdf(run.run_id, "smith", sample_pdf(), artifacts)
+    parsed = PDFParser().parse(pdf, artifacts.path_for(run.run_id, pdf.relative_path))
+    artifacts.write_json(run.run_id, "evidence/parsed/smith.json", parsed.to_dict())
+    chunks = EvidenceIndexer().build(parsed)
+    store.replace_document_with_chunks(parsed.document, chunks)
+    claims = ClaimExtractor().extract(
+        run.run_id, "## Findings\nReflective memory improved accuracy in repeated trials [smith]. "
+        "The authors evaluated only English tasks [smith]. "
+        "The study evaluated ten languages [smith].", draft_version=1,
+    )
+    store.replace_claims(run.run_id, 1, claims)
+    store.put_claim_verifications(ClaimVerifier().verify(claims, [parsed.document], chunks))
 
 
 def _seed_capture_data(store: SQLiteWorkflowStore) -> None:
@@ -111,6 +134,7 @@ def main() -> int:
         store.initialize()
         if os.environ.get("WORKBENCH_CAPTURE_MODE") == "1":
             _seed_capture_data(store)
+            _seed_evidence(store, root / "artifacts")
         return run_workbench(
             store,
             root / "artifacts",

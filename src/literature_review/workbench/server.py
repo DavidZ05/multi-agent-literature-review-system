@@ -5,18 +5,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import secrets
-import sqlite3
-import time
 from typing import Any
 from urllib.parse import urlsplit
 
 from src.literature_review.activity import RunBusy, RunDeletionBusy
 from src.literature_review.models import CandidateStatus
-from src.literature_review.planning import ResearchPlanner
 from src.literature_review.storage import (
     CandidateDecisionNotAllowedError,
     CandidateNotFoundError,
-    LocalArtifactStore,
     RunNotFoundError,
 )
 from src.literature_review.workbench import request_validation as validation
@@ -24,14 +20,11 @@ from src.literature_review.workbench.discovery_service import EmptyCorpusError
 from src.literature_review.workbench.jobs import (
     DuplicateResumeJobError,
     JobNotFoundError,
-    RetryDiscoveryRequest,
-    StartRunRequest,
     WorkflowJobManager,
-    approved_plan,
-    request_budget,
 )
 from src.literature_review.workbench.request_validation import APIError as _APIError
 from src.literature_review.workbench.research_service import ResearchApprovalRequired
+from src.literature_review.workbench.routes import actions, dispatch, resources
 from src.literature_review.workbench.service import (
     PendingCandidatesError,
     RunDeletionConflictError,
@@ -42,17 +35,9 @@ from src.literature_review.workbench.service import (
 
 MAX_JSON_BODY_BYTES = 1024 * 1024
 _DEFAULT_STATIC_ROOT = Path(__file__).with_name("static")
-_STATIC_ASSETS = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/static/styles.css": ("styles.css", "text/css; charset=utf-8"),
-    "/static/app.js": ("app.js", "application/javascript; charset=utf-8"),
-}
-_CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self'; style-src 'self'; "
-    "connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
-    "frame-ancestors 'none'"
-)
-_CONFIG_MARKER = b"__WORKBENCH_CONFIG__"
+_STATIC_ASSETS = resources.STATIC_ASSETS
+_CONTENT_SECURITY_POLICY = resources.CONTENT_SECURITY_POLICY
+_CONFIG_MARKER = resources.CONFIG_MARKER
 
 
 class WorkbenchHTTPServer(ThreadingHTTPServer):
@@ -278,144 +263,16 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._send_json(status, payload)
 
     def _dispatch_get(self) -> tuple[int, object]:
-        segments, query = self._request_target()
-        service = self.server.workbench_service
-        manager = self.server.job_manager
-
-        if segments == ["api", "runs"] and not query:
-            return 200, service.list_runs()
-        if len(segments) == 3 and segments[:2] == ["api", "runs"] and not query:
-            return 200, service.get_run_detail(segments[2])
-        if (
-            len(segments) == 4
-            and segments[:2] == ["api", "runs"]
-            and segments[3] == "events"
-            and not query
-        ):
-            return 200, service.get_run_detail(segments[2])["events"]
-        if (
-            len(segments) == 4
-            and segments[:2] == ["api", "runs"]
-            and segments[3] == "candidates"
-        ):
-            status = self._candidate_status(query)
-            return 200, service.list_candidates(segments[2], status)
-        if (
-            len(segments) == 3
-            and segments[:2] == ["api", "jobs"]
-            and not query
-        ):
-            return 200, manager.get_job(segments[2])
-        if segments == ["api", "jobs"]:
-            if query == {"status": ["active"]}:
-                return 200, manager.list_jobs(active_only=True)
-            if not query:
-                return 200, manager.list_jobs()
-            raise _APIError(400, "invalid_request", "Request validation failed.")
-        raise _APIError(404, "not_found", "The requested resource was not found.")
+        return dispatch.dispatch_get(self)
 
     def _dispatch_post(self) -> tuple[int, object]:
-        self._require_mutation_access()
-        segments, query = self._request_target()
-        if query:
-            raise _APIError(400, "invalid_request", "Request validation failed.")
-
-        if segments == ["api", "plan"]:
-            body = self._read_json_body()
-            self._require_fields(body, {"topic", "profile"})
-            topic = self._string_field(body, "topic").strip()
-            profile = self._string_field(body, "profile")
-            if len(topic) > 250 or profile not in {"memory", "general", "custom"}:
-                raise ValueError("invalid topic or profile")
-            return 200, ResearchPlanner().plan(topic, profile=profile).to_dict()
-        if segments == ["api", "runs"]:
-            body = self._read_json_body()
-            return 202, self._start_run(body)
-        if (
-            len(segments) == 4
-            and segments[:2] == ["api", "runs"]
-            and segments[3]
-            in {
-                "resume",
-                "cancel",
-                "close-discovery",
-                "retry-discovery",
-                "research-decision",
-                "evidence-decision",
-                "import-pdf",
-                "export",
-            }
-        ):
-            body = self._read_json_body()
-            return self._run_action(segments[2], segments[3], body)
-        if (
-            len(segments) == 6
-            and segments[:2] == ["api", "runs"]
-            and segments[3] == "candidates"
-            and segments[5] in {"approve", "reject", "defer"}
-        ):
-            body = self._read_json_body()
-            return self._candidate_action(
-                segments[2],
-                segments[4],
-                segments[5],
-                body,
-            )
-        raise _APIError(404, "not_found", "The requested resource was not found.")
+        return dispatch.dispatch_post(self)
 
     def _dispatch_delete(self) -> tuple[int, object]:
-        segments, query = self._request_target()
-        parsed = urlsplit(self.path)
-        if (
-            len(segments) == 3
-            and segments[:2] == ["api", "runs"]
-            and not query
-            and not parsed.fragment
-            and parsed.path == f"/api/runs/{segments[2]}"
-        ):
-            self._require_mutation_access()
-            self._require_empty_body()
-            return 200, self.server.workbench_service.delete_run(segments[2])
-        raise _APIError(404, "not_found", "The requested resource was not found.")
+        return dispatch.dispatch_delete(self)
 
     def _start_run(self, body: Mapping[str, object]) -> dict[str, object]:
-        required = {"topic", "corpus_path", "discover", "providers", "max_results"}
-        optional = {
-            "queries", "full_text", "verification_mode", "research_plan",
-            "plan_approved", "research_budget",
-        }
-        if not required <= set(body) or set(body) - required - optional:
-            raise _APIError(400, "invalid_request", "Request validation failed.")
-        plan = approved_plan(body)
-        budget = request_budget(body)
-        corpus = body["corpus_path"]
-        queries = body.get("queries", [])
-        if not isinstance(corpus, str) or not isinstance(queries, list):
-            raise ValueError("invalid corpus_path or queries")
-        if not isinstance(body["providers"], list):
-            raise ValueError("providers must be a list")
-        if (
-            not corpus.strip()
-            and (plan is None or plan.profile == "memory")
-            and (budget is None or budget.mode == "off")
-        ):
-            corpus = self.server.default_corpus_path
-        request = StartRunRequest(
-            topic=self._string_field(body, "topic"),
-            corpus_path=Path(corpus) if corpus and corpus.strip() else None,
-            discovery_enabled=body["discover"],  # type: ignore[arg-type]
-            full_text_enabled=body.get("full_text", False),  # type: ignore[arg-type]
-            verification_mode=(
-                self._string_field(body, "verification_mode")
-                if "verification_mode" in body else None
-            ),
-            providers=body["providers"],  # type: ignore[arg-type]
-            max_results=body["max_results"],  # type: ignore[arg-type]
-            query_texts=tuple(queries),
-            research_plan=plan,
-            research_budget=budget,
-        )
-        return self.server.job_manager.submit_start(request)
+        return actions.start_run(self, body)
 
     def _run_action(
         self,
@@ -423,67 +280,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         action: str,
         body: Mapping[str, object],
     ) -> tuple[int, object]:
-        if action == "resume":
-            self._require_fields(body, set())
-            return 202, self.server.job_manager.submit_resume(run_id)
-        if action == "retry-discovery":
-            self._require_fields(body, {"providers", "max_results", "queries"})
-            return 202, self.server.job_manager.submit_discovery_retry(
-                RetryDiscoveryRequest(
-                    run_id=run_id,
-                    providers=body["providers"],  # type: ignore[arg-type]
-                    max_results=body["max_results"],  # type: ignore[arg-type]
-                    query_texts=body["queries"],  # type: ignore[arg-type]
-                )
-            )
-        if action == "cancel":
-            self._require_fields(body, set())
-            return 200, self.server.workbench_service.cancel_run(run_id)
-        if action == "close-discovery":
-            self._require_fields(body, set())
-            return 200, self.server.workbench_service.close_discovery(run_id)
-        if action == "research-decision":
-            self._require_fields(body, {"plan_id", "action"})
-            return 200, self.server.workbench_service.decide_research(
-                run_id,
-                plan_id=self._string_field(body, "plan_id"),
-                action=self._string_field(body, "action"),
-            )
-        if action == "evidence-decision":
-            fields = {"claim_id", "action", "reason"}
-            fingerprints = None
-            if "verification_fingerprints" in body:
-                fields.add("verification_fingerprints")
-                fingerprints = body["verification_fingerprints"]
-                if not isinstance(fingerprints, list) or not all(
-                    isinstance(item, str) for item in fingerprints
-                ):
-                    raise ValueError("verification_fingerprints must be a list of strings")
-            self._require_fields(body, fields)
-            return 200, self.server.workbench_service.decide_evidence(
-                run_id,
-                self._string_field(body, "claim_id"),
-                self._string_field(body, "action"),
-                self._string_field(body, "reason"),
-                verification_fingerprints=fingerprints,
-            )
-        if action == "import-pdf":
-            self._require_fields(body, {"citation_key", "pdf_path"})
-            return 200, self.server.workbench_service.import_pdf(
-                run_id,
-                self._string_field(body, "citation_key"),
-                self._string_field(body, "pdf_path"),
-            )
-        if action == "export":
-            self._require_fields(body, {"include_pdfs"})
-            include_pdfs = body["include_pdfs"]
-            if not isinstance(include_pdfs, bool):
-                raise ValueError("include_pdfs must be a boolean")
-            return 200, self.server.workbench_service.export_run(
-                run_id,
-                include_pdfs=include_pdfs,
-            )
-        raise _APIError(404, "not_found", "The requested resource was not found.")
+        return actions.run_action(self, run_id, action, body)
 
     def _candidate_action(
         self,
@@ -492,38 +289,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         action: str,
         body: Mapping[str, object],
     ) -> tuple[int, object]:
-        service = self.server.workbench_service
-        if action == "approve":
-            self._require_fields(
-                body,
-                {"reason", "category", "contribution", "tags"},
-            )
-            reason = self._string_field(body, "reason")
-            category = self._string_field(body, "category")
-            contribution = self._string_field(body, "contribution")
-            tags = body["tags"]
-            if not isinstance(tags, list) or not all(
-                isinstance(tag, str) for tag in tags
-            ):
-                raise ValueError("tags must be a list of strings")
-            return 200, service.approve_candidate(
-                run_id,
-                candidate_id,
-                reason,
-                category,
-                contribution,
-                tags,
-            )
-        if action in {"reject", "defer"}:
-            self._require_fields(body, {"reason"})
-            reason = self._string_field(body, "reason")
-            operation = (
-                service.reject_candidate
-                if action == "reject"
-                else service.defer_candidate
-            )
-            return 200, operation(run_id, candidate_id, reason)
-        raise _APIError(404, "not_found", "The requested resource was not found.")
+        return actions.candidate_action(self, run_id, candidate_id, action, body)
 
     def _require_mutation_access(self) -> None:
         validation.require_mutation_access(
@@ -620,6 +386,8 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             separators=(",", ":"),
         ).encode("utf-8")
         self.send_response(status)
+        if status == 503:
+            self.send_header("Retry-After", "1")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -629,146 +397,19 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _serve_event_stream(self) -> None:
-        try:
-            cursor = self._event_stream_cursor()
-        except _APIError as exc:
-            self._send_json(exc.status, exc.payload())
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "keep-alive")
-        self.send_header("X-Accel-Buffering", "no")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        heartbeat_at = time.monotonic() + 5.0
-        try:
-            self.wfile.write(b": connected\nretry: 2000\n\n")
-            self.wfile.flush()
-            while True:
-                events = self.server.workbench_service.store.list_workbench_events(
-                    after_id=cursor,
-                    limit=100,
-                )
-                if events:
-                    for event in events:
-                        cursor = int(event["event_id"])
-                        body = json.dumps(
-                            event,
-                            ensure_ascii=True,
-                            separators=(",", ":"),
-                        )
-                        self.wfile.write(
-                            (
-                                f"id: {cursor}\n"
-                                "event: change\n"
-                                f"data: {body}\n\n"
-                            ).encode("ascii")
-                        )
-                    self.wfile.flush()
-                    heartbeat_at = time.monotonic() + 5.0
-                    continue
-                if time.monotonic() >= heartbeat_at:
-                    self.wfile.write(b": heartbeat\n\n")
-                    self.wfile.flush()
-                    heartbeat_at = time.monotonic() + 5.0
-                time.sleep(0.2)
-        except (OSError, sqlite3.Error, ValueError):
-            return
+        return resources.serve_event_stream(self)
 
     def _event_stream_cursor(self) -> int:
-        segments, query = self._request_target()
-        if segments != ["api", "stream"]:
-            raise _APIError(404, "not_found", "The requested resource was not found.")
-        cursor = validation.event_stream_cursor(self.headers, query)
-        if cursor is None:
-            return self.server.workbench_service.store.latest_workbench_event_id()
-        return cursor
+        return resources.event_stream_cursor(self)
 
     def _serve_static(self, request_path: str) -> None:
-        filename, content_type = _STATIC_ASSETS[request_path]
-        try:
-            body = (self.server.static_root / filename).read_bytes()
-            if request_path == "/":
-                body = self._inject_workbench_config(body)
-        except (OSError, ValueError):
-            self._send_not_found()
-            return
-
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
-        self.send_header("X-Frame-Options", "DENY")
-        self.end_headers()
-        self.wfile.write(body)
+        return resources.serve_static(self, request_path)
 
     def _serve_run_download(self) -> bool:
-        try:
-            segments, query = self._request_target()
-        except _APIError:
-            return False
-        if (
-            len(segments) != 5
-            or segments[:2] != ["api", "runs"]
-            or segments[3] != "download"
-            or query
-            or segments[4] not in {"survey", "audit"}
-        ):
-            return False
-        run_id = segments[2]
-        try:
-            self.server.workbench_service.store.get_run(run_id)
-            artifact_store = LocalArtifactStore(
-                self.server.workbench_service.artifact_root
-            )
-            if segments[4] == "survey":
-                path = artifact_store.path_for(run_id, "final/survey.md")
-                content_type = "text/markdown; charset=utf-8"
-                filename = f"{run_id}-survey.md"
-            else:
-                path = artifact_store.path_for(
-                    run_id,
-                    f"exports/{run_id}-audit.zip",
-                )
-                content_type = "application/zip"
-                filename = f"{run_id}-audit.zip"
-            body = path.read_bytes()
-        except (FileNotFoundError, RunNotFoundError, ValueError):
-            self._send_not_found()
-            return True
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(body)
-        return True
+        return resources.serve_run_download(self)
 
     def _inject_workbench_config(self, template: bytes) -> bytes:
-        if template.count(_CONFIG_MARKER) != 1:
-            raise ValueError("index template must contain one config marker")
-        config = json.dumps(
-            {
-                "mutationToken": self.server.mutation_token,
-                "defaultCorpusPath": self.server.default_corpus_path,
-                "databasePath": self.server.database_path,
-                "artifactRoot": self.server.artifact_root,
-                "providers": list(self.server.job_manager.provider_options),
-            },
-            ensure_ascii=True,
-            separators=(",", ":"),
-        )
-        safe_config = (
-            config.replace("&", "\\u0026")
-            .replace("<", "\\u003c")
-            .replace(">", "\\u003e")
-        )
-        return template.replace(_CONFIG_MARKER, safe_config.encode("ascii"))
+        return resources.inject_workbench_config(self, template)
 
 
 def create_workbench_server(

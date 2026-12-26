@@ -55,6 +55,7 @@ def build_engine(
     discovery_enabled: bool = False,
     full_text_enabled: bool = False,
     verification_mode: str | None = None,
+    ocr_language: str | None = None,
     providers: tuple[str, ...] = ("arxiv", "semantic_scholar"),
     max_results: int = 10,
     query_texts: tuple[str, ...] = (),
@@ -75,6 +76,9 @@ def build_engine(
     environment = os.environ if environment is None else environment
     if not full_text_enabled and verification_mode not in (None, "deterministic"):
         raise ValueError("hybrid verification requires --full-text")
+    if ocr_language is not None:
+        from src.literature_review.documents.options import validate_ocr
+        validate_ocr(ocr_language, full_text_enabled)
     verification_client = api_client
     provider_registry = provider_registry or build_provider_registry()
     agent_factory = agent_factory or build_agent_factory()
@@ -96,6 +100,8 @@ def build_engine(
         WorkflowStage.DRAFTING: drafting_handler,
     }
     workflow_config = runtime_config.public_dict()
+    if ocr_language is not None:
+        workflow_config["ocr_language"] = ocr_language
     if review_profile is not None:
         workflow_config["research_plan"] = review_profile.to_dict()
         workflow_config["plan_sha256"] = review_profile.fingerprint
@@ -287,6 +293,11 @@ def load_resume_full_text(
     return enabled
 
 
+def load_resume_ocr_language(artifact_store: LocalArtifactStore, run_id: str) -> str | None:
+    from src.literature_review.documents.options import saved_language
+    return saved_language(artifact_store, run_id)
+
+
 def load_resume_verification_mode(artifact_store: LocalArtifactStore, run_id: str) -> str | None:
     if not load_resume_full_text(artifact_store, run_id):
         return None
@@ -458,6 +469,7 @@ __all__ = [
     "load_resume_budget",
     "load_resume_full_text",
     "load_resume_verification_mode",
+    "load_resume_ocr_language",
     "load_resume_settings",
     "retry_discovery",
 ]
